@@ -44,8 +44,8 @@ zahyou の［準備］タブでダウンロードする `gaia-dr4-g16.zgaia` を
   - `tycho1/tyc_main.dat`(`I/239/tyc_main.dat`。Tycho-1)
   - `tycho2/suppl_1.dat.gz`・`tycho2/suppl_2.dat.gz`・`tycho2/ReadMe`(`I/259/` の同じ名前。Tycho-2 の補遺)
   - `sao/sao.dat.gz`・`sao/ReadMe`(`I/131A/sao.dat.gz`・`I/131A/ReadMe`。SAO。削除された星も B1950 の位置から入れる)
-  - `xz/I291/xz80q.dat`・`xz/I291/ReadMe`(`I/291/xz80q.dat`・`I/291/ReadMe`。XZ80Q の 2003 年版。星ごとの HIP・TYC の番号と、
-    位置の欄が空のレコード(削除・空の番号)を使う)
+  - `xz/I291/xz80q.dat`・`xz/I291/ReadMe`(`I/291/xz80q.dat`・`I/291/ReadMe`。XZ80Q(Herald 2003)。XZ・ZC の番号と、星ごとの位置・
+    SAO・HIP・TYC の番号と、位置の欄が空のレコード(削除・空の番号)を使う)
   - `xz/I201/j2000.dat.gz`・`xz/I201/ReadMe`(`I/201/j2000.dat.gz`・`I/201/ReadMe`。XZ80N(1995 年版)。XZ80Q で黄道から
     離れているので削除された XZ の星の ZC の番号を使う)
 - 黄道から離れているので削除された XZ の星(168 個)の位置と SAO の番号: `xz/xz80p/xz80p.zip`(Soma の XZ80P(1999)。もとの配布元 sorry.vse.cz は無くなったので
@@ -53,8 +53,6 @@ zahyou の［準備］タブでダウンロードする `gaia-dr4-g16.zgaia` を
   2,517,194 バイト)
 - XZ に無い ZC の星(297 個)の位置と SAO の番号: `zc/zc.zip`(`https://stjarnhimlen.se/zc/zc.zip`。P. Schlyter が電子化した ZC。
   原本の位置 `ZC1950.DAT` と名前 `ZCNAM.DAT` を使う。413,014 バイト)
-- XZ・ZC の番号と位置: `xz/XZ.zip`(`https://www.occultations.org/sw/occult/XZ.zip`。Occult が使っている XZ80Q。
-  中の `xz80.dat` を `catalogs.py` が zip のまま読む)
 - SIMBAD にだけある TYC の名前: リポジトリの `simbad_tyc_extra.csv`(43 番号。Tycho-2/TDSC・その補遺・Tycho-1 のどれにも無いが
   SIMBAD にある TYC の名前と、SIMBAD がその名前で同定している Gaia DR3 の番号・座標。2026-12-14 に SIMBAD の TAP で調べたもの)。
   ダウンロードは要らない
@@ -85,4 +83,17 @@ python check_table.py        # できた表を確かめる(全番号がそろっ
 
 ## ライセンス
 
-スクリプトは zahyou と同じ MIT です。できた表は Gaia DR4・DR3 を元にしているので CC BY-NC 3.0 IGO(非営利・出典 ESA/Gaia/DPAC)です。
+スクリプト(`*.py`)は zahyou と同じ MIT です。次のものは MIT の対象ではありません。
+
+- `simbad_tyc_extra.csv`: CDS/SIMBAD の値(ODbL。Wenger, M., et al. (2000), *A&AS* **143**, 9。
+  This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France.)。Gaia DR3 の番号・座標は
+  Credit: ESA/Gaia/DPAC
+- できた表(`gaia-dr4-g16.zgaia`): CC BY-NC 3.0 IGO(非営利・出典の表示。<https://creativecommons.org/licenses/by-nc/3.0/igo/>)。
+  Gaia DR4・DR3(Credit: ESA/Gaia/DPAC)と Hipparcos・Tycho(Credit: ESA)が CC BY-NC 3.0 IGO なので、表も同じ条件で配ります。
+  商用で使うには ESA(data.licences@esa.int)の事前の許可が要ります。出典の一覧と謝辞は表の中の表示
+  (`stage4_assemble.py` の `NOTICE`)と `rs/THIRD-PARTY-NOTICES.md` の「クロスマッチ表(Gaia DR4)」にあります。
+  VizieR から取った星表は CDS/VizieR(doi:10.26093/cds/vizier)
+
+元データ(`<GAIA_DR4_ROOT>/raw/`)は、それぞれの配布元の条件によります。リポジトリには入れません。
+XZ80P(`xz80p.zip`)と ZC の電子化版(`zc.zip`)は利用条件が書かれていないので、番号を星に結び付ける手がかりにだけ使い、
+値は表に入れていません。

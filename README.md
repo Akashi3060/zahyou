@@ -942,8 +942,8 @@ zahyou 自身のソースコードは **MIT ライセンス**です（[LICENSE](
 | `zahyou.exe` に入っている Rust のクレート 213 個と、画面の既定の書体 | MIT / Apache-2.0 / BSD / ISC / Zlib / SIL OFL ほか（**GPL・LGPL・MPL は含みません**）。リンクのときに入る GCC の実行時ライブラリは、GPL に「実行時ライブラリ例外」が付いたもので、exe の配り方に制限はかかりません |
 | オフライン解析の解き方 | astrometry.net の方式（Lang et al. 2010）を、論文と、astrometry.net の公開文書と BSD-3 の部分のソースを読んでまとめた調べ物（コードはコピーしていません。GPL の部分は読んでいません）をもとに自分で書き直したもの。astrometry.net のコードは含まず、呼び出しもしません |
 | インデックスファイル | **exe には同梱していません**。exe は［準備］タブが原典（nersc / data.astrometry.net）からダウンロードします。ノートブック版向けに配布ページに置いた zip は、作者が原典をそのまま詰め直したものです。Tycho-2 / Gaia DR2 由来で、元の星表の条件がそのままかかります（Gaia のデータは CC BY-NC 3.0 IGO。商用利用には ESA の許可が要り、クレジットは ESA/Gaia/DPAC） |
-| 星の固有名の一覧 | exe に入っています（`rs/crates/zahyou-net/data/iau-star-names.tsv`、675 個）。名前は IAU の WGSN（名前そのものは public domain）、符号・星表番号・座標は SIMBAD によります |
-| クロスマッチ表 | **exe には同梱していません**。［準備］タブで入れたときだけ使います。Gaia DR4・DR3 から作者が作ったもので、**CC BY-NC 3.0 IGO**（非営利・出典の表示。クレジットは ESA/Gaia/DPAC）。HIP・TYC・UCAC4・SAO・XZ・ZC の番号と、Gaia と対応付けられなかった星の位置は Hipparcos・Tycho-2・Tycho-1・UCAC4・XZ80Q・SAO によります（作り方は [docs/gaia-dr4-local.md](docs/gaia-dr4-local.md)） |
+| 星の固有名の一覧 | exe に入っています（`rs/crates/zahyou-net/data/iau-star-names.tsv`、675 個）。名前は IAU の WGSN（名前そのものは public domain）、符号・星表番号・座標は CDS/SIMBAD（ODbL）によります。MIT の対象外です（出典は [rs/crates/zahyou-net/data/README.md](rs/crates/zahyou-net/data/README.md)） |
+| クロスマッチ表 | **exe には同梱していません**。［準備］タブで入れたときだけ使います。Gaia DR4・DR3 などから作者が作ったもので、**CC BY-NC 3.0 IGO**（非営利・出典の表示。クレジットは ESA/Gaia/DPAC、Hipparcos・Tycho は ESA。商用には ESA の許可が要ります）。HIP・TYC・UCAC4・SAO・XZ・ZC の番号と、Gaia と対応付けられなかった星の位置は Hipparcos・Tycho-2・Tycho-1・UCAC4・XZ80Q（VizieR I/291）・XZ80N・SAO・SIMBAD によります。XZ80P と ZC の原本の電子化版は、番号を星に結び付ける手がかりにだけ使っています（出典の一覧は [rs/THIRD-PARTY-NOTICES.md](rs/THIRD-PARTY-NOTICES.md)、作り方は [docs/gaia-dr4-local.md](docs/gaia-dr4-local.md)） |
 
 ノートブック版が使う Python のライブラリ（pip で入れるもの）は、それぞれのライセンスに従います。
 
@@ -957,9 +957,11 @@ zahyou 自身のソースコードは **MIT ライセンス**です（[LICENSE](
   - Tycho-2: Høg, E. et al. 2000, A&A 355, L27
   - Gaia: Gaia Collaboration, Prusti, T. et al. 2016, A&A 595, A1 ／ Gaia Collaboration, Brown, A. G. A. et al. 2018, A&A 616, A1
 - 天体名から座標: SIMBAD・VizieR（CDS, ストラスブール）
-- 星の固有名: IAU Working Group on Star Names（WGSN）, IAU Catalog of Star Names（2026-11-30 承認分まで）／ 符号・星表番号・座標: SIMBAD（Wenger, M. et al. 2000, A&AS 143, 9）
+- 星の固有名: IAU Working Group on Star Names（WGSN）, IAU Catalog of Star Names（2026-11-30 承認分まで。exopla.net から取得）／ 符号・星表番号・座標: CDS/SIMBAD（Wenger, M. et al. 2000, A&AS 143, 9）
 - クロスマッチ表: Gaia DR4・DR3（ESA/Gaia/DPAC）／ UCAC4: Zacharias, N. et al. 2013, AJ 145, 44 ／ Tycho-2（上記）／
-  Hipparcos: van Leeuwen, F. 2007, A&A 474, 653 ／ Hipparcos（1997 年版）・Tycho-1: ESA 1997, ESA SP-1200
+  Hipparcos: van Leeuwen, F. 2007, A&A 474, 653 ／ Hipparcos（1997 年版）・Tycho-1: ESA 1997, ESA SP-1200 ／
+  XZ80Q: Herald, D. 2003, VizieR I/291 ／ XZ80N: Dunham, D. W., Warren, W. H. Jr. 1995, VizieR I/201 ／
+  SAO: SAO Staff 1966, VizieR I/131A ／ VizieR: CDS/VizieR（doi:10.26093/cds/vizier）
 - exe: egui・eframe / wgpu / tiny-skia / image / ureq・rustls / rayon / memmap2 ほか（一覧は rs/THIRD-PARTY-NOTICES.md）
 - ノートブック版: Astropy / SciPy / NumPy / matplotlib / Pillow / reproject
 

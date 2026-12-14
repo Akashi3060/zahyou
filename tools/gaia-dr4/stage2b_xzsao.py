@@ -1,22 +1,26 @@
 """ステップ 2b: XZ・ZC・SAO の星表番号を、Gaia の星か、ステップ 2 で対応付けた HIP・TYC の星に対応付ける。
-月の掩蔽の予報(Occult)に出る星表番号。ステップ 2 の後に実行する。
-XZ(Occult の XZ.zip の xz80.dat。位置は J2000)は次の順に探す(出力の via 列):
-  near = XZ の位置から XZ_NEAR 以内で |G - XZ の等級| ≤ XZ_NEAR_DMAG のいちばん近い G < 17 の星(DR4 の星を先に、無ければ
-         DR3 だけにある星)。Occult の XZ の位置の多くは Gaia の位置を J2000 に換算したもので、97% は 0.1″ 以内に Gaia の星がある
-  hip・tyc = VizieR の XZ80Q(I/291)に載っている、その XZ の星の HIP・TYC の番号の星(ステップ 2 の対応付け)。
+月の掩蔽の予報に出る星表番号。ステップ 2 の後に実行する。
+XZ(VizieR の XZ80Q(I/291、Herald 2003)。位置は J2000)は次の順に探す(出力の via 列):
+  near = XZ の位置から XZ_NEAR 以内で G - XZ の等級 が XZ_NEAR_GV の範囲のいちばん近い G < 17 の星(DR4 の星を先に、無ければ
+         DR3 だけにある星)。二重星で、近いが暗い方の星を選ばないように、G が XZ の等級より 0.5 等を超えて暗い星はここでは選ばない
+  nea1 = XZ の位置から XZ_NEA1 以内で |G - XZ の等級| ≤ XZ_NEA1_DMAG のいちばん近い星(DR4 → DR3)
+  hip・tyc = XZ80Q に載っている、その XZ の星の HIP・TYC の番号の星(ステップ 2 の対応付け)。
          その星の位置が XZ の位置から XZ_ID_ARCSEC 以内のときだけ
+  nea2 = XZ の位置から XZ_NEAR2 以内で |G - XZ の等級| ≤ XZ_NEAR2_DMAG のいちばん近い星(DR4 → DR3)。
+         near・nea1・nea2 の半径と等級の範囲は、Occult が配っている XZ80Q(位置の多くを Gaia で更新した版)の星と比べて決めた
+         (docs/gaia-dr4-local.md の 6)
   pos2 = XZ_WIDE 以内で |G - 等級| ≤ XZ_WIDE_DMAG の候補が 1 つだけのとき、その星(DR4 → DR3)
   sao  = それでも無い XZ の星のうち SAO 番号のある星は、その SAO の星(下の hd・pos で選んだ星。位置が XZ_ID_ARCSEC 以内のとき)
   own  = XZ の位置を固有運動で J2017.5 に換算したもの(位置の出典 "xz80q")
-Occult の XZ に無い XZ 番号(I/291 で位置の欄が空のレコード 386 個)は:
+XZ80Q で位置の欄が空のレコード(386 個)は:
   dup  = 重複として削除された番号(I/291 のフラグ X、52 個)は、重複先の XZ 番号の星
   黄道から 7° より離れているので削除された星(フラグ L、168 個)は、XZ80P(Soma 1999)の位置で上と同じ順に探す(own の位置の
          出典は "xz80p")。XZ80P は XZ80N(I/201、1995 年版)の位置を HIP・ACT・PPM で置き換え、SAO などの番号を元の星表と
          照合し直した版で、168 個が全部あり(XZ80N は 152 個)、SAO の番号も多い
   none = 空のレコード(フラグ E、166 個)。番号はあるが位置のデータがどこにも無い(一度もデータが入らなかった番号 32226〜32300、
          偽のレコード・実在しないので削除された星、J 星表だけから足して後で外した星。I/291 の doc.txt の 5〜7 節)
-ZC は XZ のレコードの ZC の欄から、その XZ の星を指す(Occult の予報に出る ZC 番号は全部これ。3,239 個)。
-Occult の XZ に無い ZC 番号は、XZ80N の ZC の欄にあればその XZ の星(xzn。ZC 130・138・1601)。残りは ZC の原本(Robertson 1940 を Schlyter が
+ZC は XZ のレコードの ZC の欄から、その XZ の星を指す(3,239 個)。
+XZ80Q に無い ZC 番号は、XZ80N の ZC の欄にあればその XZ の星(xzn。ZC 130・138・1601)。残りは ZC の原本(Robertson 1940 を Schlyter が
 電子化した zc.zip。XZ は黄道から 7° までの星なので、その外の ZC の星)の位置(元期 1950)で確かめながら、次の順に探す:
   xzp = XZ80P の ZC の欄にあり、その XZ の星が Gaia の星のとき、その XZ の星(XZ80P の位置を 1950 に換算して原本の位置から
         ZC_ID_ARCSEC 以内のとき)
@@ -25,8 +29,8 @@ Occult の XZ に無い ZC 番号は、XZ80N の ZC の欄にあればその XZ 
   pos = 原本の位置から ZC_R 以内の G < ZC_GMAX の星を、SAO と同じスコアで選ぶ(DR4 → DR3)
   own = 原本の位置(固有運動 0)を J2017.5 の位置とする(位置の出典 "zc")
 SAO(I/131A。位置は J2000(FK5))は次の順に:
-  xz  = Occult の XZ のレコードの SAO の欄にある SAO 番号(26,619 個)は、その XZ の星(XZ の星が own でないとき)。
-        月の掩蔽の予報で Occult が SAO 番号を出す星は XZ の星で、位置も XZ の位置なので、Occult と同じ星にする
+  xz  = XZ80Q のレコードの SAO の欄にある SAO 番号(26,619 個)は、その XZ の星(XZ の星が own でないとき)。
+        月の掩蔽の予報は XZ の星で計算されるので、SAO 番号もその XZ の星にそろえる
   hd  = SAO の HD 番号が Hipparcos(1997 年版)の HD 番号と 1 対 1 に対応するときは、その HIP の星
         (その星の位置が SAO の位置から SAO_ID_ARCSEC 以内のときだけ)
   pos = SAO の位置から SAO_R 以内の G < SAO_GMAX の星を、スコア(角距離 SAO_SCORE_R、等級の差 SAO_SCORE_M)で選ぶ(DR4 → DR3)。
@@ -52,9 +56,13 @@ from astro import chord, chord_to_arcsec, propagate, unit
 from common import GAIA_EPOCH, N_ZONE, WORK, ZONE_DEG, duck, posix
 from stage2_hiptyc import near_zones
 
-XZ_NEAR = 0.3          # [″] near の半径
-XZ_NEAR_DMAG = 2.0     # near の |G - 等級| の上限
+XZ_NEAR = 0.8          # [″] near の半径
+XZ_NEAR_GV = (-2.0, 0.5)   # near の G - 等級 の範囲(とても赤い星は G が V より 2 等ほど明るい。二重星の暗い方の星は G が V より暗い)
+XZ_NEA1 = 0.5          # [″] nea1 の半径
+XZ_NEA1_DMAG = 2.0     # nea1 の |G - 等級| の上限
 XZ_ID_ARCSEC = 3.0     # hip・tyc: 対応付けた星の位置と XZ の位置の差の上限
+XZ_NEAR2 = 1.0         # nea2 の半径(XZ80Q の位置は、Hipparcos・Tycho の時代の位置で、J2000 で Gaia の星と 1% が 0.38″ 以上離れている)
+XZ_NEAR2_DMAG = 1.0    # nea2 の |G - 等級| の上限
 XZ_WIDE = 2.0          # pos2 の半径
 XZ_WIDE_DMAG = 1.5
 SAO_ID_ARCSEC = 10.0   # hd: HIP の星の位置と SAO の位置の差の上限
@@ -197,33 +205,32 @@ def ref_positions(con, kinds, refs, H, T, F, epoch):
     return sid, src, ra, de
 
 
-def match_xz(con, X, I, H, T, F, own_src="xz80q"):
-    t0 = time.time()
-    R = Targets("xz", X["xz"])
-    n = len(R.key)
-    zone = zones(X["dec"])
-    # ---- near
-    for z in np.unique(zone):
-        todo = np.nonzero(zone == z)[0]
+def xz_near(R, X, zone, radius, lo, hi, via):
+    """まだ行き先の無い XZ の星を、XZ の位置から radius 以内で lo ≤ G - XZ の等級 ≤ hi のいちばん近い G < 17 の星に(DR4 → DR3)。
+    XZ の等級が無い星は等級で絞らない。"""
+    todo_all = np.nonzero(R.todo())[0]
+    for z in np.unique(zone[todo_all]):
+        todo = todo_all[zone[todo_all] == z]
         for sub, s in (("g17", "dr4"), ("g17_dr3", "dr3")):
             c = cands(sub, z, catalogs.XZ_EPOCH)
             if c is None or not len(todo):
                 continue
-            j, sp = neighbours(c, X["ra"][todo], X["dec"][todo], XZ_NEAR)
+            j, sp = neighbours(c, X["ra"][todo], X["dec"][todo], radius)
             dm = np.where(j >= 0, c[3][np.maximum(j, 0)], np.nan) - X["mag"][todo][:, None]
-            ok = (j >= 0) & ~(np.abs(dm) > XZ_NEAR_DMAG)
+            ok = (j >= 0) & ~((dm < lo) | (dm > hi))
             sp = np.where(ok, sp, np.inf)
             b = sp.argmin(axis=1)
             r = np.arange(len(todo))
             h = np.isfinite(sp[r, b])
-            R.set_gaia(todo[h], "near", c[0][j[r, b][h]], s, sp[r, b][h])
+            R.set_gaia(todo[h], via, c[0][j[r, b][h]], s, sp[r, b][h])
             todo = todo[~h]
-    print(f"XZ near: {int((R.via == 'near').sum()):,} / {n:,}({time.time() - t0:.0f} 秒)", flush=True)
-    # ---- hip・tyc(I/291 の番号)
+
+
+def xz_ids(con, R, X, I, H, T, F):
+    """まだ行き先の無い XZ の星を、XZ80Q に載っているその星の HIP・TYC の番号の星に(位置が XZ_ID_ARCSEC 以内のとき)。"""
     ix = {int(x): i for i, x in enumerate(I["xz"])}
-    todo = np.nonzero(R.todo())[0]
     kinds, refs, rows = [], [], []
-    for i in todo:
+    for i in np.nonzero(R.todo())[0]:
         j = ix.get(int(R.key[i]))
         if j is None:
             continue
@@ -232,21 +239,33 @@ def match_xz(con, X, I, H, T, F, own_src="xz80q"):
         elif I["tyc1"][j] > 0:
             kinds.append("tyc"), refs.append(int(Z.tyc_key(I["tyc1"][j], I["tyc2"][j], I["tyc3"][j]))), rows.append(i)
     rows = np.array(rows, np.int64)
-    if len(rows):
-        sid, src, ra, de = ref_positions(con, kinds, refs, H, T, F, catalogs.XZ_EPOCH)
-        sp = np.array([chord_to_arcsec(np.linalg.norm(unit(a, d) - unit(X["ra"][i], X["dec"][i]))).item()
-                       if np.isfinite(a) else np.inf for a, d, i in zip(ra, de, rows)])
-        ok = sp <= XZ_ID_ARCSEC
-        kinds = np.array(kinds)
-        refs = np.array(refs, np.int64)
-        g = ok & (sid >= 0)
-        R.set_gaia(rows[g], kinds[g], sid[g], src[g], sp[g])
-        o = ok & (sid < 0)
-        for k in ("hip", "tyc"):
-            m = o & (kinds == k)
-            R.set_ref(rows[m], k, k, refs[m], sp[m])
-        print(f"XZ hip・tyc: 番号のある星 {len(rows):,}、位置が {XZ_ID_ARCSEC}″ 以内 {int(ok.sum()):,}"
-              f"(うち Gaia でない星 {int(o.sum()):,})", flush=True)
+    if not len(rows):
+        return
+    sid, src, ra, de = ref_positions(con, kinds, refs, H, T, F, catalogs.XZ_EPOCH)
+    sp = np.where(np.isfinite(ra), chord_to_arcsec(np.linalg.norm(
+        unit(np.nan_to_num(ra), np.nan_to_num(de)) - unit(X["ra"][rows], X["dec"][rows]), axis=1)), np.inf)
+    ok = sp <= XZ_ID_ARCSEC
+    kinds = np.array(kinds)
+    refs = np.array(refs, np.int64)
+    g = ok & (sid >= 0)
+    R.set_gaia(rows[g], kinds[g], sid[g], src[g], sp[g])
+    o = ok & (sid < 0)
+    for k in ("hip", "tyc"):
+        m = o & (kinds == k)
+        R.set_ref(rows[m], k, k, refs[m], sp[m])
+    print(f"XZ hip・tyc: 番号のある星 {len(rows):,}、位置が {XZ_ID_ARCSEC}″ 以内 {int(ok.sum()):,}"
+          f"(うち Gaia でない星 {int(o.sum()):,})", flush=True)
+
+
+def match_xz(con, X, I, H, T, F, own_src="xz80q"):
+    t0 = time.time()
+    R = Targets("xz", X["xz"])
+    zone = zones(X["dec"])
+    xz_near(R, X, zone, XZ_NEAR, *XZ_NEAR_GV, via="near")
+    xz_near(R, X, zone, XZ_NEA1, -XZ_NEA1_DMAG, XZ_NEA1_DMAG, via="nea1")
+    print(f"XZ near・nea1: {int(np.isin(R.via, ['near', 'nea1']).sum()):,} / {len(R.key):,}({time.time() - t0:.0f} 秒)", flush=True)
+    xz_ids(con, R, X, I, H, T, F)
+    xz_near(R, X, zone, XZ_NEAR2, -XZ_NEAR2_DMAG, XZ_NEAR2_DMAG, via="nea2")
     # ---- pos2
     todo_all = np.nonzero(R.todo())[0]
     for z in np.unique(zone[todo_all]):
@@ -366,7 +385,7 @@ def gaia_of_sao(rs, j, rx, xi, H):
 
 
 def match_zc(con, Q, keys, P, xz_gaia, rs, rx, H):
-    """Occult の XZ・XZ80N に無い ZC 番号 keys を、ZC の原本の位置(元期 ZC_EPOCH)で確かめながら対応付ける。"""
+    """XZ80Q・XZ80N に無い ZC 番号 keys を、ZC の原本の位置(元期 ZC_EPOCH)で確かめながら対応付ける。"""
     t0 = time.time()
     R = Targets("zc", keys)
     q = {int(k): i for i, k in enumerate(Q["zc"])}
@@ -430,7 +449,7 @@ def match_zc(con, Q, keys, P, xz_gaia, rs, rx, H):
 def main():
     t0 = time.time()
     con = duck()
-    X = catalogs.xz_occult()
+    X = catalogs.xz80q()
     I = catalogs.xz80q_ids()
     E = catalogs.xz80q_empty()
     N = catalogs.xz80n()
@@ -466,12 +485,12 @@ def main():
     zc = X["zc"] > 0
     rz = Targets("zc", X["zc"][zc])
     rz.set_ref(np.arange(int(zc.sum())), "xz", "xz", X["xz"][zc])
-    # 同じ ZC 番号の XZ が Occult の XZ と XZ80N で同じか
+    # 同じ ZC 番号の XZ が XZ80Q と XZ80N で同じか
     occ = dict(zip(X["zc"][zc].tolist(), X["xz"][zc].tolist()))
     nz = N["zc"] > 0
     diff = [(int(z), int(x), occ[int(z)]) for z, x in zip(N["zc"][nz], N["xz"][nz]) if int(z) in occ and occ[int(z)] != int(x)]
     if diff:
-        print(f"ZC: XZ80N と Occult で XZ の番号が違う {len(diff):,}(Occult を使う。例 {diff[:5]})", flush=True)
+        print(f"ZC: XZ80N と XZ80Q で XZ の番号が違う {len(diff):,}(XZ80Q を使う。例 {diff[:5]})", flush=True)
     ext = [(int(z), int(x)) for z, x in zip(N["zc"][nz], N["xz"][nz]) if int(z) not in occ]
     rz2 = Targets("zc", [z for z, _ in ext])
     rz2.set_ref(np.arange(len(ext)), "xzn", "xz", np.array([x for _, x in ext], np.int64))
@@ -480,7 +499,7 @@ def main():
     rest = np.setdiff1d(np.arange(1, catalogs.ZC_N + 1), have_zc)
     xz_gaia = set(np.concatenate([t.key[t.target == "gaia"] for t in (rx, rp)]).tolist())
     rz3 = match_zc(con, Q, rest, P, xz_gaia, rs, rx, H)
-    print(f"ZC: Occult の XZ から {len(rz.key):,}、XZ80N から {len(rz2.key):,}(ZC {[z for z, _ in ext]})、"
+    print(f"ZC: XZ80Q から {len(rz.key):,}、XZ80N から {len(rz2.key):,}(ZC {[z for z, _ in ext]})、"
           f"ZC の原本の位置で {len(rest):,}", flush=True)
     pq.write_table(pa.concat_tables([t.table() for t in (rx, rp, re_, rz, rz2, rz3, rs)]), WORK / "xzsao_map.parquet")
     print(f"書いた: {WORK / 'xzsao_map.parquet'}({time.time() - t0:.0f} 秒)")

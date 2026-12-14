@@ -3,8 +3,8 @@
 - Hipparcos(1997 年版、I/239 hip_main.dat)と、その二重星・多重星の成分ごとの解(I/239 h_dm_com.dat.gz)
 - Tycho-2 の補遺 1・2(I/259 suppl_1.dat.gz・suppl_2.dat.gz。Tycho-2 本体に無い Hipparcos・Tycho-1 の星)
 - Tycho-1(I/239 tyc_main.dat)
-- XZ80Q: Occult の XZ.zip の xz80.dat(位置は J2000。Occult が今使っているもの)と、VizieR の I/291 xz80q.dat
-  (2003 年版。XZ の星ごとの HIP・TYC の番号と、星の無い番号(削除・空のレコード)を使う)
+- XZ80Q(VizieR の I/291 xz80q.dat、Herald 2003。位置は J2000。XZ の星ごとの位置・SAO と ZC の番号・HIP と TYC の番号と、
+  星の無い番号(削除・空のレコード)を使う)
 - XZ80N(I/201 j2000.dat.gz。1995 年版。XZ80Q で黄道からの距離で削除された星の ZC 番号を使う)
 - XZ80P(Soma 1999、xz80p.zip。XZ80Q で黄道からの距離で削除された星の位置と SAO 番号、ZC 番号を使う)
 - ZC(Robertson 1940 を Schlyter が電子化した zc.zip。XZ に無い ZC の星の位置(B1950)と SAO 番号を使う)
@@ -106,28 +106,30 @@ def tycho1():
     return _cols(rows, ["tyc1", "tyc2", "tyc3", "ra", "dec", "pmra", "pmdec", "bt", "vt", "hip"])
 
 
-XZ_DTYPE = np.dtype([("ra", "<i4"), ("pmra", "<f4"), ("dec", "<i4"), ("pmdec", "<f4"), ("mv", "<i2"), ("mp", "<i2"),
-                     ("mr", "<i2"), ("sp", "u1"), ("dbl", "S1"), ("xz", "<i4"), ("sao", "<i4"), ("zc", "<i2"), ("var", "S1")])
 XZ_EPOCH = 2000.0
 SAO_EPOCH = 2000.0
 ZC_EPOCH = 1950.0   # ZC の原本の位置(B1950)の元期
 ZC_N = 3539   # ZC(Robertson 1940)の星の数。番号は 1〜3539
 
 
-def xz_occult():
-    """Occult の XZ80Q(XZ.zip の xz80.dat、35 バイトのレコード): xz, ra, dec [度、J2000], pmra(×cosδ)・pmdec [mas/年],
-    mag(V。無ければ赤色等級、写真等級の順。どれも無ければ NaN), sao, zc。位置の無いレコード(XZ 番号 0、赤緯 -90)は除く。
-    レコードの形式は Occult の XZ80Q.ReadStarEntry と同じ(赤経は 1e-7 度 + 180°、固有運動は度/年で赤経方向は cosδ を掛けない)。"""
-    with zipfile.ZipFile(RAW / "xz" / "XZ.zip") as z:
-        x = np.frombuffer(z.read("xz80.dat"), dtype=XZ_DTYPE)
-    de = x["dec"] / 1e7
-    ok = (x["xz"] > 0) & (de > -89.9)
-    x, de = x[ok], de[ok]
-    m = np.where(x["mv"] != 0, x["mv"], np.where(x["mr"] != 0, x["mr"], x["mp"])).astype(np.float64)
-    return {"xz": x["xz"].astype(np.int64), "ra": x["ra"] / 1e7 + 180.0, "dec": de,
-            "pmra": x["pmra"].astype(np.float64) * 3.6e6 * np.cos(np.radians(de)),
-            "pmdec": x["pmdec"].astype(np.float64) * 3.6e6,
-            "mag": np.where(m != 0, m / 100.0, np.nan), "sao": x["sao"].astype(np.int64), "zc": x["zc"].astype(np.int64)}
+def xz80q():
+    """VizieR I/291 xz80q.dat(XZ80Q、Herald 2003): xz, ra, dec [度、J2000(HIP・ACT の星は ICRS、ほかは FK5)、元期 J2000],
+    pmra(×cosδ)・pmdec [mas/年], mag(V。無ければ B、どちらも無ければ NaN), sao・zc(無ければ -1), epoch(元の星表の元期)。
+    位置の無いレコード(削除・空のレコード。xz80q_empty)は除く。欄の位置は I/291 の ReadMe。"""
+    rows = []
+    with open(RAW / "xz" / "I291" / "xz80q.dat", encoding="latin-1") as f:
+        for line in f:
+            line = line.rstrip("\r\n")
+            if len(line) < 170 or not line[25:27].strip():
+                continue
+            line = line.ljust(180)
+            ra = (int(line[25:27]) + int(line[27:29]) / 60 + float(line[29:36]) / 3600) * 15
+            de = (-1 if line[44] == "-" else 1) * (int(line[45:47]) + int(line[47:49]) / 60 + float(line[49:55]) / 3600)
+            pr, pd = _f(line[36:44]), _f(line[55:63])   # [時間の秒/世紀]・[″/世紀]
+            v, b = _f(line[19:24]), _f(line[97:102])
+            rows.append((int(line[0:6]), ra, de, pr * 150 * math.cos(math.radians(de)), pd * 10, v if v == v else b,
+                         _i(line[141:147]), _i(line[147:151]), _f(line[90:97])))
+    return _cols(rows, ["xz", "ra", "dec", "pmra", "pmdec", "mag", "sao", "zc", "epoch"])
 
 
 def xz80q_ids():

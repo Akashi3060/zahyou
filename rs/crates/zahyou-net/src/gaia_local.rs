@@ -70,7 +70,7 @@ pub enum PosSource {
     Tycho1,
     /// UCAC4
     Ucac4,
-    /// XZ80Q(XZ・ZC の星。Occult が配っている XZ80Q の位置)
+    /// XZ80Q(XZ・ZC の星。VizieR の I/291 の位置)
     Xz80q,
     /// SAO
     Sao,
@@ -585,9 +585,9 @@ pub struct TableSource {
 /// 配っている表の URL(GitHub の Release「gaia-dr4-g16-v3」のアセット。v3 は形式のバージョン)。
 pub const TABLE_URL: &str = "https://github.com/Akashi3060/zahyou/releases/download/gaia-dr4-g16-v3/gaia-dr4-g16.zgaia";
 /// 配っている表の大きさ [バイト](表を作り直したら書き換える)
-pub const TABLE_SIZE: u64 = 2_137_643_496;
+pub const TABLE_SIZE: u64 = 2_137_636_640;
 /// 配っている表の SHA256
-pub const TABLE_SHA256: &str = "70fa70164155aa232d155988f17b4336a0f5d04ad637f759029e11816e6fb947";
+pub const TABLE_SHA256: &str = "1e22341cc7bcbf255374a781bac59d79625b2aa9bd93c446113a62db49a42abb";
 
 /// 配っている表。
 pub fn table_source() -> TableSource {

@@ -5,7 +5,7 @@
 - 中身: 星表番号ごとに、元の星表の位置を J2017.5 に換算したものと、表の星の位置の差を、位置の出典ごとに数える
   (UCAC4 は、表の星を表の固有運動で UCAC4 の平均元期に換算して比べた差と、小さい方。ステップ 3 の pass 2 の星のため。
    TYC は Tycho-2 に固有運動がある星と無い星を分ける。HIP は Hipparcos の 2007 年版の位置と比べる。
-   XZ・ZC は Occult の XZ80Q の位置(J2000)、SAO は SAO の位置(J2000)と、表の星を J2000 に換算して比べる。
+   XZ・ZC は XZ80Q(I/291)の位置(J2000)、SAO は SAO の位置(J2000)と、表の星を J2000 に換算して比べる。
    XZ に無い ZC は ZC の原本の位置(元期 1950)と、表の星を 1950 に換算して比べる)
   python check_table.py [表のパス] [--n サンプル数]"""
 import argparse
@@ -123,7 +123,7 @@ def main():
         bad.append("表に無い TYC がある")
     if (a["ucac_idx"] == Z.NONE).any():
         bad.append("星を指さない UCAC4 がある")
-    X = catalogs.xz_occult()
+    X = catalogs.xz80q()
     S = catalogs.sao(deleted=True)
     E = catalogs.xz80q_empty()
     N = catalogs.xz80n()
@@ -211,10 +211,10 @@ def main():
         tp = [np.where(a[k][idx] == Z.PM_NONE, 0, a[k][idx]).astype(np.float64) for k in ("pmra", "pmdec")]
         return propagate(a["ra"][idx] / 3.6e6, a["dec"][idx] / 3.6e6, tp[0], tp[1], 2000.0 - GAIA_EPOCH)
 
-    for name, sec, nums, ra0, de0 in (("XZ(Occult の XZ80Q と比べる)", "xz_idx", X["xz"], X["ra"], X["dec"]),
+    for name, sec, nums, ra0, de0 in (("XZ(XZ80Q と比べる)", "xz_idx", X["xz"], X["ra"], X["dec"]),
                                       ("XZ(黄道から離れていて削除された星。XZ80P と比べる)", "xz_idx", XP["xz"], XP["ra"],
                                        XP["dec"]),
-                                      ("ZC(Occult の XZ80Q と比べる)", "zc_idx", X["zc"][X["zc"] > 0], X["ra"][X["zc"] > 0],
+                                      ("ZC(XZ80Q と比べる)", "zc_idx", X["zc"][X["zc"] > 0], X["ra"][X["zc"] > 0],
                                        X["dec"][X["zc"] > 0]),
                                       ("SAO(SAO と比べる。削除された星は B1950 から変換した位置)", "sao_idx", S["sao"], S["ra"],
                                        S["dec"])):

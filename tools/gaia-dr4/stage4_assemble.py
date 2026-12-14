@@ -47,11 +47,13 @@ UCAC4 (Zacharias et al. 2013, AJ 145, 44): matched to Gaia DR4 (then to the Gaia
   the UCAC4 Hipparcos/Tycho-2 cross-identifications, or else the UCAC4 position propagated to J2017.5.
 Hipparcos (van Leeuwen 2007, A&A 474, 653; ESA 1997, SP-1200), Tycho-2 (Hog et al. 2000, A&A 355, L27) and
   Tycho-1 (ESA 1997): stars without a Gaia counterpart keep the catalogue position propagated to J2017.5.
+  Credit: ESA. Licence: CC BY-NC 3.0 IGO.
   TYC identifiers that are in SIMBAD but in none of the Tycho catalogues follow the Gaia DR3 source given by SIMBAD,
   or else the SIMBAD position (SIMBAD: Wenger et al. 2000, A&AS 143, 9; this research has made use of the SIMBAD
   database, operated at CDS, Strasbourg, France).
-XZ80Q (Herald 2003, VizieR I/291; the version distributed with Occult by D. Herald / IOTA, XZ.zip) and the ZC numbers
-  in it (Robertson 1940, Astron. Pap. Amer. Ephemeris 10, 2): matched to Gaia by position at J2000.0, through the
+XZ80Q (D. Herald 2003, VizieR I/291; based on XZ80P by M. Soma and XZ80N by D. W. Dunham & W. H. Warren Jr.; the XZ
+  catalogue was created at the U.S. Naval Observatory) and the ZC numbers in it (Robertson 1940, Astron. Pap. Amer.
+  Ephemeris 10, 2): matched to Gaia by position at J2000.0, through the
   Hipparcos/Tycho-2 numbers given in I/291, or through the SAO number; the rest keep the XZ80Q position.
   XZ numbers deleted as duplicates in I/291 follow the star they duplicate; stars deleted for their ecliptic latitude
   are matched in the same way using the XZ80P positions and SAO numbers (M. Soma 1999, XZ80P, as archived from
@@ -64,6 +66,11 @@ XZ80Q (Herald 2003, VizieR I/291; the version distributed with Occult by D. Hera
 SAO (SAO Staff 1966; VizieR I/131A): SAO numbers in XZ80Q follow the XZ80Q star; the others are matched through
   HD numbers to Hipparcos, or to Gaia by position at J2000.0 and magnitude; the rest keep the SAO position.
   Deleted SAO entries are matched by their B1950.0 (FK4) positions converted to J2000.0 (FK5).
+Catalogues retrieved from VizieR: CDS/VizieR (doi:10.26093/cds/vizier; Ochsenbein et al. 2000, A&AS 143, 23).
+  SIMBAD and VizieR are operated at CDS, Strasbourg, France.
+This table was made by the zahyou project by cross-matching and combining the data above; it is not the original
+  catalogues. Licence: CC BY-NC 3.0 IGO (https://creativecommons.org/licenses/by-nc/3.0/igo/). Commercial use of the
+  Gaia, Hipparcos and Tycho data requires prior permission from ESA (data.licences@esa.int).
 この表は CC BY-NC 3.0 IGO の下で配ります(非営利。出典の表示が必要)。zahyou のプログラム本体の MIT ライセンスとは別です。
 """
 
