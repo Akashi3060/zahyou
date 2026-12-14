@@ -66,6 +66,7 @@ pub enum Action {
     Recommend,
     DownloadRecommended,
     DownloadIndex,
+    DownloadGaiaTable,
     PrepareAll,
     CheckUpdate,
     ApplyUpdate,
@@ -124,6 +125,8 @@ pub struct ZahyouApp {
     pub env_state: Option<Survey>,
     /// 表の 3 行(インデックスファイル・検査・総合): (OK か, 文)。None は未確認
     pub env_rows: [(Option<bool>, String); 3],
+    /// 表のもう 1 行(クロスマッチ表。無くても解析できるので「総合」には入れない)
+    pub gaia_row: (Option<bool>, String),
     pub lbl_env: String,
     pub marks: BTreeMap<u32, bool>,
 
@@ -188,6 +191,7 @@ impl ZahyouApp {
             ctx: ctx.clone(),
             env_state: None,
             env_rows: [(None, "未確認".into()), (None, "未確認".into()), (None, "未確認".into())],
+            gaia_row: (None, "未確認".into()),
             lbl_env: String::new(),
             marks,
             show_api_key: false,
@@ -373,6 +377,7 @@ impl ZahyouApp {
             Action::Recommend => self.recommend(host),
             Action::DownloadRecommended => self.download_recommended(host),
             Action::DownloadIndex => self.download_index(host),
+            Action::DownloadGaiaTable => self.download_gaia_table(host),
             Action::PrepareAll => self.prepare_all(host),
             Action::CheckUpdate => self.check_update(host),
             Action::ApplyUpdate => self.apply_update(host),
@@ -627,6 +632,7 @@ impl ZahyouApp {
     pub fn forget_env(&mut self) {
         self.env_state = None;
         self.env_rows = [(None, "未確認".into()), (None, "未確認".into()), (None, "未確認".into())];
+        self.gaia_row = (None, "未確認".into());
         self.lbl_env.clear();
     }
 
@@ -676,6 +682,7 @@ impl ZahyouApp {
             (Some(true), format!("{} ファイルとも正常", chk.checked))
         };
         self.env_rows[2] = (Some(st.ready), if st.ready { "オフライン解析できます" } else { "まだ足りません" }.into());
+        self.gaia_row = survey::gaia_row(&st.gaia);
         let mut msg = format!("オフライン解析: {}", if st.ready { "使えます" } else { "まだ準備が要ります" });
         if let Some((a, b)) = idx.fov {
             msg += &format!(" / 解ける画角 {}′〜{}′", survey::g(a), survey::g(b));
@@ -808,6 +815,39 @@ impl ZahyouApp {
             return;
         }
         self.start_download(host, scales);
+    }
+
+    /// 「クロスマッチ表をダウンロード」
+    pub fn download_gaia_table(&mut self, host: Host) {
+        let src = zahyou_net::table_source();
+        if src.size == 0 {
+            self.info(host, "このバージョンの zahyou には、ダウンロードするクロスマッチ表がまだありません。");
+            return;
+        }
+        let dir = self.index_dir();
+        let q = format!(
+            "クロスマッチ表 (Gaia DR4、約 {:.1} GB) を\n{} へダウンロードします。よろしいですか?\n\n\
+             HIP・TYC・UCAC4・SAO・XZ・ZC の全部の星表番号から、ネットにつながずに星の位置を検索できるようになります。\n\
+             途中で中止しても、次に押せば続きから再開します。\n\n\
+             この表は Gaia DR4 (ESA/Gaia/DPAC) から作ったもので、CC BY-NC 3.0 IGO (非営利) の下で配っています。",
+            src.size as f64 / 1e9,
+            dir.display()
+        );
+        if !self.ask(host, &q) {
+            return;
+        }
+        self.bg(host, "クロスマッチ表をダウンロードしています...", LogTo::Env, move |job| {
+            let log = |l: &str| job.log(l);
+            let prog = |d: u64, t: u64| job.progress(d, t);
+            let stop = || job.cancelled();
+            let r = zahyou_net::fetch_table(&src, &dir, &prog, &stop, &log);
+            job.send(Msg::Env(Box::new(survey::survey(&dir))));
+            match r {
+                Ok(_) => "クロスマッチ表を入れました。".into(),
+                Err(zahyou_net::NetError::Cancelled) => "中止しました (次に押せば続きから)。".into(),
+                Err(_) => "クロスマッチ表をダウンロードできませんでした。ログを見てください。".into(),
+            }
+        });
     }
 
     fn start_download(&mut self, host: Host, scales: Vec<u32>) {

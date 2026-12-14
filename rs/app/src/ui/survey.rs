@@ -35,6 +35,20 @@ pub struct CheckState {
     pub bad: Vec<(String, String)>,
 }
 
+/// クロスマッチ表(Gaia DR4、任意)の状態
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum GaiaTable {
+    /// 無い
+    #[default]
+    Missing,
+    /// 使える(星の数)
+    Ok(u64),
+    /// 壊れている(理由)
+    Broken(String),
+    /// ダウンロードの途中(.part の大きさ)
+    Partial(u64),
+}
+
 /// survey の結果(画面の表とログに出す)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Survey {
@@ -43,6 +57,34 @@ pub struct Survey {
     /// オフライン解析できるか(検査に通ったインデックスファイルが 1 本でもある)
     pub ready: bool,
     pub notes: Vec<String>,
+    /// クロスマッチ表
+    pub gaia: GaiaTable,
+}
+
+/// クロスマッチ表の状態を調べる(ヘッダーと長さだけ見る。中身の SHA256 はダウンロードのときに確かめる)。
+pub fn gaia_table(index_dir: &Path) -> GaiaTable {
+    match zahyou_net::table_state(index_dir) {
+        Ok(Some(n)) => GaiaTable::Ok(n),
+        Err(e) => GaiaTable::Broken(e),
+        Ok(None) => {
+            let part = index_dir.join(format!("{}.part", zahyou_net::gaia_local::FILE_NAME));
+            match std::fs::metadata(part) {
+                Ok(m) => GaiaTable::Partial(m.len()),
+                Err(_) => GaiaTable::Missing,
+            }
+        }
+    }
+}
+
+/// 表の 1 行に出す文。(OK か, 文)
+pub fn gaia_row(t: &GaiaTable) -> (Option<bool>, String) {
+    match t {
+        GaiaTable::Ok(n) if *n >= 100_000_000 => (Some(true), format!("{:.2} 億個の星", *n as f64 / 1e8)),
+        GaiaTable::Ok(n) => (Some(true), format!("{:.0} 万個の星", *n as f64 / 1e4)),
+        GaiaTable::Missing => (Some(false), "入っていません (無くても解析できます)".into()),
+        GaiaTable::Partial(b) => (Some(false), format!("ダウンロードの途中 ({})", human(*b as f64))),
+        GaiaTable::Broken(_) => (Some(false), "壊れています。ダウンロードし直してください".into()),
+    }
 }
 
 /// 置き場所を走査する(中身は見ない)。
@@ -121,7 +163,11 @@ pub fn survey(index_dir: &Path) -> Survey {
         }
     }
     let check = CheckState { ok: idx.files > 0 && bad.is_empty(), checked: idx.files, bad };
-    Survey { index: idx, check, ready: good > 0, notes }
+    let gaia = gaia_table(index_dir);
+    if let GaiaTable::Broken(why) = &gaia {
+        notes.push(format!("クロスマッチ表が読めません ({why})。[準備] の「クロスマッチ表をダウンロード」でダウンロードし直してください。"));
+    }
+    Survey { index: idx, check, ready: good > 0, notes, gaia }
 }
 
 /// 画角の範囲を Python の `{x:g}` と同じ形で(4.0 → "4"、2.8 → "2.8")
@@ -153,6 +199,7 @@ pub fn report(st: &Survey, log: &dyn Fn(&str)) {
     if let Some((lo, hi)) = idx.fov {
         log(&format!("  解ける画角   : {}′ 〜 {}′", g(lo), g(hi)));
     }
+    log(&format!("  クロスマッチ表 : {}", gaia_row(&st.gaia).1));
     for m in &st.notes {
         log(&format!("  ⚠️ {m}"));
     }

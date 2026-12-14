@@ -14,7 +14,7 @@
 
 オフライン解析のエンジン(`zahyou-solver`・`zahyou-index`・`zahyou-wcs`)も zahyou 自身のコードです。
 `zahyou.exe` に入っている第三者のソフトウェア(この文書の後半)、
-インデックスファイルとその元になった星表は含みません。
+インデックスファイルとその元になった星表、星の固有名の一覧の中身(名前と座標。下の「同梱している星の固有名の一覧」)は含みません。
 
 ```text
 MIT License
@@ -59,6 +59,16 @@ FITS の読み込みは FITS 規格から書きました。インデックスフ
   images", *AJ* **139**, 1782
 - <https://astrometry.net/>
 
+## 同梱している星の固有名の一覧
+
+`zahyou.exe` には、IAU が承認した星の固有名(675 個)の一覧 `rs/crates/zahyou-net/data/iau-star-names.tsv` を入れています。
+天体名に固有名(Sirius・Vega など。大文字と小文字・全角・ダイアクリティカルマーク・空白やハイフンの表記の揺れはそろえる)が入力されたとき、
+HIP 番号や SIMBAD での名前に置き換えて検索するためと、ネットにつながらないときの座標のためです。カタカナの書き方は入れていません。
+
+- 名前: IAU Working Group on Star Names (WGSN), "IAU Catalog of Star Names"(2026-11-30 承認分まで。2026-12-15 に取得)。
+  WGSN は、名前そのものは public domain としています
+- 符号・星表番号・座標(ICRS、元期 J2000): SIMBAD(Wenger, M., et al. (2000), *A&AS* **143**, 9。謝辞は下の「天体名から座標を引くとき」)
+
 ## 同梱していないもの
 
 ### インデックスファイル
@@ -93,9 +103,42 @@ zahyou の実行ファイルには同梱していません。exe は［準備］
 元データの権利は Gaia(ESA/Gaia/DPAC)および Tycho-2 の各制作者にあり、
 上の条件(Gaia は非商用・クレジット)はこの zip にもそのままかかります。
 
+### クロスマッチ表(Gaia DR4)
+
+zahyou の実行ファイルには同梱していません。［準備］タブの「クロスマッチ表をダウンロード」を押したときだけ、
+インデックスファイルと同じ置き場所に `gaia-dr4-g16.zgaia` を入れます。入れなくても動きます。
+
+中身は、作者が HIP・TYC・UCAC4・SAO・XZ・ZC の全部の星表番号を Gaia DR4 の星(DR4 に無い星は Gaia DR3 の星)にクロスマッチし、
+G 16 等までの Gaia の星を全部加えて作った表です(作り方は `docs/gaia-dr4-local.md`、作る道具は `tools/gaia-dr4/`)。
+**表は CC BY-NC 3.0 IGO(非営利・出典の表示)の下で配ります。** zahyou の MIT ライセンスとは別です。
+クレジットは ESA/Gaia/DPAC です(謝辞は上と同じ)。星表番号と、Gaia と対応付けられなかった星の位置は、次の星表によります。
+
+- Høg, E., et al. (2000), "The Tycho-2 Catalogue of the 2.5 million brightest
+  stars", *A&A* **355**, L27
+- ESA (1997), "The Hipparcos and Tycho Catalogues", ESA SP-1200
+  (Hipparcos の 1997 年版と Tycho-1)
+- van Leeuwen, F. (2007), "Validation of the new Hipparcos reduction",
+  *A&A* **474**, 653
+- Zacharias, N., et al. (2013), "The Fourth US Naval Observatory CCD Astrograph
+  Catalog (UCAC4)", *AJ* **145**, 44
+- Herald, D. (2003), "XZ Catalog of Zodiacal Stars (XZ80Q)", VizieR I/291
+  (位置は Occult(D. Herald、IOTA)が配っている XZ80Q。ZC の番号は XZ80Q に載っているもの)
+- Dunham, D. W., Warren, W. H. Jr. (1995), "XZ Catalog of Zodiacal Stars (XZ80N)", VizieR I/201
+  (XZ80Q で黄道から離れているので削除された XZ の星の ZC の番号)
+- Soma, M. (1999), "XZ80P"(XZ80Q で黄道から離れているので削除された XZ の星 168 個の位置と SAO の番号)
+- Robertson, J. (1940), "Catalog of 3539 zodiacal stars for the equinox 1950.0",
+  *Astron. Pap. Amer. Ephemeris* **10**, 2(ZC。XZ に無い ZC の星は、P. Schlyter が電子化した原本の位置と
+  SAO の番号(https://stjarnhimlen.se/zc/ の zc.zip)で確かめて Gaia の星に対応付けた)
+- SAO Staff (1966), "Smithsonian Astrophysical Observatory Star Catalog", VizieR I/131A
+- Wenger, M., et al. (2000), "The SIMBAD astronomical database", *A&AS* **143**, 9
+  (Tycho の星表に無く SIMBAD にだけある TYC の名前と、その星の Gaia DR3 の番号・座標。
+  This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France.)
+
+表のファイルの中にも、同じ出典の文が入っています。
+
 ### 天体名から座標を引くとき
 
-`zahyou-net` が CDS(ストラスブール天文台)の Sesame(SIMBAD など)と VizieR に問い合わせます。
+`zahyou-net` が CDS(ストラスブール天文台)の Sesame(SIMBAD など)と VizieR に問い合わせます(CDS に届かないときは Harvard(CfA)のミラー)。
 オンライン解析では Astrometry.net の Web サービス(nova.astrometry.net)も使います。
 いずれも実行時の問い合わせで、データを同梱してはいません。
 
@@ -184,7 +227,7 @@ Windows のシステムのものだけです。ライセンスは Apache-2.0 AND
 ### Rust の標準ライブラリと実行時ライブラリ
 
 `x86_64-pc-windows-gnu` 向けにリンクすると、次のものが exe に静的に結合されます(`rustc --print link-args` で確かめたもの)。
-コンパイラーは rustc 1.100.0 (0ef1bc386 2026-11-09) (Rev2, Built by MSYS2 project)、リンカーは MSYS2 UCRT64 の gcc 16.2.0。
+コンパイラーは rustc 1.100.1 (20ddd0171 2026-11-25) (Rev1, Built by MSYS2 project)、リンカーは MSYS2 UCRT64 の gcc 16.2.0。
 
 | 結合されるもの | ライセンス式 | 表示 |
 |---|---|---|

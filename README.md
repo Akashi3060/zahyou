@@ -132,7 +132,7 @@ Python も VS Code も要りません。インストールも不要で、ファ�
 
 1. `zahyou.exe` をダブルクリック（ウィンドウが出るまで 1 秒ほど）
 2. **［解析］** タブで「参照...」を押して画像を選ぶ（ウィンドウへドラッグしても選べます）
-3. 目標の天体名（例 `UCAC4 660-021020`）か、赤経・赤緯を入れる
+3. 目標の天体名（例 `UCAC4 660-021020`・`Vega`）か、赤経・赤緯を入れる
 4. 「解析を実行」
 
 インターネットがあれば、これだけで動きます（オンライン解析の API キーは初めから入っています）。
@@ -395,6 +395,8 @@ v7 からは 1. も 2. も「公開しない」の指定（`publicly_visible = n
 | 大きさ | 約 13 MB（ファイル 1 個） |
 | 動作環境 | Windows 11（**x64**）が動く、RAM 8 GB 以上（推奨 16 GB）のノート PC を想定（[下記](#動作環境)） |
 | オフライン解析 | ［準備］タブでインデックスファイルをダウンロードするだけ（画角によって数百 MB 〜 約 9.5 GB） |
+| クロスマッチ表（任意） | ［準備］タブで入れると、HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号から Gaia の位置を、ネットなしで 1 ms 未満で検索できます（全部の星表番号と Gaia DR4 の G 16 等までの星、約 2.1 GB。[docs/gaia-dr4-local.md](docs/gaia-dr4-local.md)） |
+| 星の固有名 | IAU が承認した 675 個の名前（`Sirius`・`Vega`・`Proxima Centauri` など）は、大文字と小文字・全角・ダイアクリティカルマーク（`Mönch` と `Monch`）・空白やハイフン・アポストロフィの表記の揺れをそろえて検索します。HIP 番号などに置き換えて調べるので、クロスマッチ表があればネットなしで Gaia の位置になり、表もネットも無ければ一覧の座標（J2000）を使います。カタカナでは引けません |
 
 中で何をしているかは **[docs/rust-port.md](docs/rust-port.md)**（exe）と
 **[docs/design-native-solver.md](docs/design-native-solver.md)**（解き方）に書いてあります。
@@ -512,6 +514,7 @@ CPU のコア数を変えての測定はしていません。
 | インデックスファイル 基本セット（11′〜2000′） | 1.2 GB | オフライン解析のとき |
 | ＋ 4′ まで（5204 / 5203 / 5202） | 計 9.1 GB | 長焦点・切り出しのとき |
 | ＋ 2′ まで（5201 / 5200） | 計 34 GB | さらに狭いとき |
+| クロスマッチ表（Gaia DR4） | 約 2.1 GB | 任意。HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号をネットなしで検索するとき |
 
 **狭い画角ほど重くなります。** 9.1 GB のうち 7.0 GB は index-5202 と 5203（4′〜8′）です。
 4′ まで要らなければ、容量は一桁下がります。
@@ -939,6 +942,8 @@ zahyou 自身のソースコードは **MIT ライセンス**です（[LICENSE](
 | `zahyou.exe` に入っている Rust のクレート 213 個と、画面の既定の書体 | MIT / Apache-2.0 / BSD / ISC / Zlib / SIL OFL ほか（**GPL・LGPL・MPL は含みません**）。リンクのときに入る GCC の実行時ライブラリは、GPL に「実行時ライブラリ例外」が付いたもので、exe の配り方に制限はかかりません |
 | オフライン解析の解き方 | astrometry.net の方式（Lang et al. 2010）を、論文と、astrometry.net の公開文書と BSD-3 の部分のソースを読んでまとめた調べ物（コードはコピーしていません。GPL の部分は読んでいません）をもとに自分で書き直したもの。astrometry.net のコードは含まず、呼び出しもしません |
 | インデックスファイル | **exe には同梱していません**。exe は［準備］タブが原典（nersc / data.astrometry.net）からダウンロードします。ノートブック版向けに配布ページに置いた zip は、作者が原典をそのまま詰め直したものです。Tycho-2 / Gaia DR2 由来で、元の星表の条件がそのままかかります（Gaia のデータは CC BY-NC 3.0 IGO。商用利用には ESA の許可が要り、クレジットは ESA/Gaia/DPAC） |
+| 星の固有名の一覧 | exe に入っています（`rs/crates/zahyou-net/data/iau-star-names.tsv`、675 個）。名前は IAU の WGSN（名前そのものは public domain）、符号・星表番号・座標は SIMBAD によります |
+| クロスマッチ表 | **exe には同梱していません**。［準備］タブで入れたときだけ使います。Gaia DR4・DR3 から作者が作ったもので、**CC BY-NC 3.0 IGO**（非営利・出典の表示。クレジットは ESA/Gaia/DPAC）。HIP・TYC・UCAC4・SAO・XZ・ZC の番号と、Gaia と対応付けられなかった星の位置は Hipparcos・Tycho-2・Tycho-1・UCAC4・XZ80Q・SAO によります（作り方は [docs/gaia-dr4-local.md](docs/gaia-dr4-local.md)） |
 
 ノートブック版が使う Python のライブラリ（pip で入れるもの）は、それぞれのライセンスに従います。
 
@@ -952,6 +957,9 @@ zahyou 自身のソースコードは **MIT ライセンス**です（[LICENSE](
   - Tycho-2: Høg, E. et al. 2000, A&A 355, L27
   - Gaia: Gaia Collaboration, Prusti, T. et al. 2016, A&A 595, A1 ／ Gaia Collaboration, Brown, A. G. A. et al. 2018, A&A 616, A1
 - 天体名から座標: SIMBAD・VizieR（CDS, ストラスブール）
+- 星の固有名: IAU Working Group on Star Names（WGSN）, IAU Catalog of Star Names（2026-11-30 承認分まで）／ 符号・星表番号・座標: SIMBAD（Wenger, M. et al. 2000, A&AS 143, 9）
+- クロスマッチ表: Gaia DR4・DR3（ESA/Gaia/DPAC）／ UCAC4: Zacharias, N. et al. 2013, AJ 145, 44 ／ Tycho-2（上記）／
+  Hipparcos: van Leeuwen, F. 2007, A&A 474, 653 ／ Hipparcos（1997 年版）・Tycho-1: ESA 1997, ESA SP-1200
 - exe: egui・eframe / wgpu / tiny-skia / image / ureq・rustls / rayon / memmap2 ほか（一覧は rs/THIRD-PARTY-NOTICES.md）
 - ノートブック版: Astropy / SciPy / NumPy / matplotlib / Pillow / reproject
 
