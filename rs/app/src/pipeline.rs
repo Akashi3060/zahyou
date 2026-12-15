@@ -587,7 +587,11 @@ impl<'a> Runner<'a> {
         }
         let name = p.name.trim();
         let log = |s: &str| self.log(s);
-        if let Ok(r) = zahyou_net::resolve_target(name, online, &self.cache_file, &log) {
+        // インデックスファイルの置き場所にクロスマッチ表(Gaia DR4)があれば、それを先に見る
+        let index_dir =
+            if p.index_dir.as_os_str().is_empty() { PathBuf::from(DEFAULT_INDEX_DIR) } else { p.index_dir.clone() };
+        let local = zahyou_net::LocalCatalog::path_in(&index_dir);
+        if let Ok(r) = zahyou_net::resolve_target_local(name, online, &self.cache_file, Some(&local), &log) {
             return Some((r.ra, r.dec));
         }
         if !ra_s.is_empty()

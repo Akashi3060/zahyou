@@ -33,6 +33,7 @@ impl ZahyouApp {
             ("インデックスファイル", self.env_rows[0].0, self.env_rows[0].1.clone()),
             ("検査", self.env_rows[1].0, self.env_rows[1].1.clone()),
             ("総合", self.env_rows[2].0, self.env_rows[2].1.clone()),
+            ("クロスマッチ表", self.gaia_row.0, self.gaia_row.1.clone()),
         ];
         let rows: Vec<(&str, Option<bool>, String)> = rows
             .into_iter()
@@ -160,6 +161,37 @@ impl ZahyouApp {
                 self.request(Action::DownloadIndex);
             }
             placed.push(("選んだスケールをダウンロード".into(), b.rect));
+            placed
+        });
+        for (name, rect) in placed {
+            self.placed.push(Placed { name, rect, frame: grect });
+        }
+        ui.add_space(8.0);
+
+        // クロスマッチ表(任意)。インデックスファイルと同じ置き場所に置く
+        let src = zahyou_net::table_source();
+        let (placed, grect) = widgets::group(ui, th, "クロスマッチ表 (Gaia DR4、任意)", |ui| {
+            let mut placed: Vec<(String, egui::Rect)> = Vec::new();
+            widgets::muted(
+                ui,
+                th,
+                "HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号と Gaia の星を対応付けた表です。全部の星表番号から、ネットにつながずに星の位置を\
+                 検索できます (位置は Gaia DR4、無ければ Gaia DR3、Gaia に無い星は元の星表)。IAU の星の固有名も HIP 番号などに\
+                 置き換えてこの表で検索します。ほかの名前 (HD など) はネットで検索したあと、この表の G 16 等までの\
+                 Gaia の星で位置を精密化します。",
+            );
+            ui.add_space(4.0);
+            let label = if src.size > 0 {
+                format!("クロスマッチ表をダウンロード (約 {:.1} GB)", src.size as f64 / 1e9)
+            } else {
+                "クロスマッチ表をダウンロード (準備中)".to_string()
+            };
+            let b = ui.add_enabled(!self.busy && src.size > 0, egui::Button::new(label));
+            if b.clicked() {
+                self.request(Action::DownloadGaiaTable);
+            }
+            placed.push(("クロスマッチ表をダウンロード".into(), b.rect));
+            widgets::muted(ui, th, "出典: ESA/Gaia/DPAC (Gaia DR4・DR3)、Hipparcos、Tycho-2、Tycho-1、UCAC4、SAO、XZ80Q・XZ80N・XZ80P、ZC、SIMBAD。表のライセンスは CC BY-NC 3.0 IGO (非営利) です。");
             placed
         });
         for (name, rect) in placed {

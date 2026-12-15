@@ -1818,6 +1818,11 @@ def _cache_save(cache):
         pass
 
 
+# VizieR のミラー。前から順に試し、通信や応答に失敗したら次へ(該当なしは失敗ではない)。
+# 1 つ目は astroquery の既定(CDS)、2 つ目は CDS が止まっているときの予備(Harvard のミラー。同じ表を持つ)。
+VIZIER_SERVERS = ("vizier.cds.unistra.fr", "vizier.cfa.harvard.edu")
+
+
 def resolve_target_name(name, online=True):
     """
     天体名 / カタログ名 → (RA, Dec) [度]。
@@ -1852,12 +1857,27 @@ def resolve_target_name(name, online=True):
     _log(f"  - 名前解決 (SIMBAD/Sesame): {base.to_string('hmsdms', precision=3)}")
 
     ra, dec = base.ra.deg, base.dec.deg
+    res, errors = None, []
     try:
         from astroquery.vizier import Vizier
-        v = Vizier(catalog="I/355/gaiadr3",
-                   columns=["RA_ICRS", "DE_ICRS", "Gmag"])
-        v.ROW_LIMIT = 50
-        res = v.query_region(base, radius=5 * u.arcsec)
+    except Exception as e:
+        errors.append(str(e))
+    else:
+        for server in VIZIER_SERVERS:
+            try:
+                v = Vizier(catalog="I/355/gaiadr3",
+                           columns=["RA_ICRS", "DE_ICRS", "Gmag"],
+                           vizier_server=server)
+                v.ROW_LIMIT = 50
+                res = v.query_region(base, radius=5 * u.arcsec)
+            except Exception as e:
+                errors.append(f"{server}: {e}")
+                continue
+            if errors:
+                _log(f"  - VizieR の予備のミラー {server} を使いました ({' / '.join(errors)})")
+                errors = []
+            break
+    try:
         if res and len(res[0]):
             t = res[0]
             cand = SkyCoord(np.asarray(t["RA_ICRS"], dtype=float),
@@ -1873,7 +1893,9 @@ def resolve_target_name(name, online=True):
                     pass
             _log(f"  - Gaia DR3 で精密化: RA={ra:.6f}° Dec={dec:.6f}°{extra}")
     except Exception as e:
-        _log(f"  - Gaia DR3 の照合はできませんでした ({e})。SIMBAD の座標を使います。")
+        errors.append(str(e))
+    if errors:
+        _log(f"  - Gaia DR3 の照合はできませんでした ({' / '.join(errors)})。SIMBAD の座標を使います。")
 
     targets[key] = {"ra": ra, "dec": dec, "name": str(name)}
     _cache_save(cache)

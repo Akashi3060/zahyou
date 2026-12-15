@@ -1,25 +1,37 @@
 //! 天体名 → 座標(Python の `resolve_target_name`)。
 //!
-//! 1. Sesame(SIMBAD → NED → VizieR の順)で名前を引く。astropy の `SkyCoord.from_name` と同じ URL と読み方
-//! 2. VizieR の Gaia DR3(I/355/gaiadr3)で 5″ 以内の星を探し、<b>最も近い星</b>の座標にする
+//! 0. 名前が IAU の星の固有名(表記の揺れは正規化して比べる。[`crate::star_names`])なら、HIP 番号
+//!    (無ければ SIMBAD での名前)に置き換えて、以下の検索をする。どこでも見つからなければ、固有名の一覧の座標(J2000)を使う
+//! 1. ローカルにクロスマッチ表(Gaia DR4、[`crate::gaia_local`])があり、名前が HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号なら、
+//!    表で検索する。ネットは使わない(オフラインでも初めての星表番号を検索できる)
+//! 2. Sesame(SIMBAD → NED → VizieR の順)で名前を検索する。astropy の `SkyCoord.from_name` と同じ URL と読み方
+//! 3. 5″ 以内の星を探し、<b>最も近い星</b>の座標にする。ローカルのクロスマッチ表があればその G 16 等までの Gaia の星、
+//!    無いか表に見つからなければ VizieR の Gaia DR3(I/355/gaiadr3。CDS が止まっていれば Harvard のミラー)
 //!    (v5 は先頭行を無条件に採用していた。5″ 以内に複数あると別の星を掴む)
-//! 3. だめなら Sesame の座標。Sesame もだめなら、以前引いて cache.json に覚えた座標
+//! 4. だめなら Sesame の座標。Sesame もだめなら、以前検索して cache.json に覚えた座標、それも無ければ固有名の一覧の座標
 //!
-//! 一度引いた名前は覚えるので、次からはオフラインでも使える。
+//! 一度検索した名前は覚えるので、次からはオフラインでも使える(クロスマッチ表で検索した星表番号は覚えない。表があればいつでも検索できるため)。
 
 use crate::cache::{self, CachedTarget};
+use crate::gaia_local::{self, LocalCatalog};
 use crate::http;
 use crate::pyfmt::py_quote;
+use crate::star_names::{self, NamedStar};
 use std::path::Path;
 use std::time::Duration;
 
-/// Sesame の置き場所(astropy の `sesame_url` と同じ 2 つ。前から順に試す)。
+/// Sesame のミラー(astropy の `sesame_url` と同じ 2 つ。前から順に試す)。
 pub const SESAME_URLS: [&str; 2] = [
     "https://cds.unistra.fr/cgi-bin/nph-sesame/",
     "http://vizier.cfa.harvard.edu/viz-bin/nph-sesame/",
 ];
-/// VizieR(astroquery の既定のミラー)。astroquery は votable を頼むが、こちらは同じ問い合わせを TSV で受ける。
-pub const VIZIER_URL: &str = "https://vizier.cds.unistra.fr/viz-bin/asu-tsv";
+/// VizieR のミラー。前から順に試し、通信や応答に失敗したら次へ(該当なしは失敗ではない)。
+/// 1 つ目は astroquery の既定のミラー(CDS)、2 つ目は CDS が止まっているときの予備(Harvard のミラー。同じ表を持つ)。
+/// astroquery は votable を頼むが、こちらは同じ問い合わせを TSV で受ける。
+pub const VIZIER_URLS: [&str; 2] = [
+    "https://vizier.cds.unistra.fr/viz-bin/asu-tsv",
+    "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv",
+];
 /// Gaia DR3 の表
 pub const GAIA_CATALOG: &str = "I/355/gaiadr3";
 /// 精密化で探す半径 [″]
@@ -41,13 +53,15 @@ pub struct Resolved {
     pub note: String,
     /// Sesame が返した座標(オンラインで引けたとき)
     pub sesame: Option<(f64, f64)>,
-    /// Gaia DR3 で精密化できたとき、その星の G 等級(表に無ければ None)と候補の数
+    /// Gaia で精密化できたとき(クロスマッチ表で検索したときも)、その星の G 等級(表に無ければ None)と候補の数
     pub gaia: Option<(Option<f64>, usize)>,
     /// キャッシュから返したか
     pub from_cache: bool,
+    /// ローカルのクロスマッチ表の星を使ったとき、その星。位置の元期は J2017.5
+    pub local: Option<gaia_local::LocalStar>,
 }
 
-/// Sesame の URL(astropy と同じく `<置き場所>SNV?<quote(name)>`)。
+/// Sesame の URL(astropy と同じく `<ミラー>SNV?<quote(name)>`)。
 pub fn sesame_url(base: &str, name: &str) -> String {
     format!("{base}SNV?{}", py_quote(name, "/"))
 }
@@ -93,7 +107,7 @@ fn parse_sesame_raw(text: &str) -> Option<(f64, f64)> {
     None
 }
 
-/// Sesame で名前を引く(置き場所を前から順に試す。通信に失敗したら次へ。見つからなければそこで終わり)。
+/// Sesame で名前を引く(ミラーを前から順に試す。通信に失敗したら次へ。見つからなければそこで終わり)。
 pub fn sesame_lookup(name: &str, bases: &[&str]) -> Result<(f64, f64), String> {
     let agent = http::agent(SESAME_TIMEOUT, true);
     let mut errors = Vec::new();
@@ -230,6 +244,10 @@ pub fn gaia_nearest(ra: f64, dec: f64, url: &str) -> Result<Option<(GaiaRow, usi
         .send(vizier_query_body(ra, dec).as_bytes())
         .map_err(|e| http::describe(&e))?;
     let text = http::read_text(&mut resp, 8 << 20)?;
+    // VizieR の TSV は必ず「#」の注記で始まる。そうでない応答(止まっているときの案内の HTML など)は失敗とする
+    if !text.trim_start().starts_with('#') {
+        return Err("VizieR の応答ではありません".into());
+    }
     let rows = parse_vizier_tsv(&text)?;
     let n = rows.len();
     let best = rows.into_iter().fold(None::<(GaiaRow, f64)>, |best, r| {
@@ -243,26 +261,73 @@ pub fn gaia_nearest(ra: f64, dec: f64, url: &str) -> Result<Option<(GaiaRow, usi
     Ok(best.map(|(r, _)| (r, n)))
 }
 
+/// [`gaia_nearest`] を `urls` の順に試す。通信や応答に失敗したら次へ。2 つ目以降で答えが得られたら、そのことを `log` に書く。
+pub fn gaia_nearest_any(ra: f64, dec: f64, urls: &[&str], log: &dyn Fn(&str)) -> Result<Option<(GaiaRow, usize)>, String> {
+    let mut errors = Vec::new();
+    for url in urls {
+        match gaia_nearest(ra, dec, url) {
+            Ok(r) => {
+                if !errors.is_empty() {
+                    log(&format!("  - VizieR の予備のミラー {url} を使いました ({})", errors.join(" / ")));
+                }
+                return Ok(r);
+            }
+            Err(e) => errors.push(format!("{url}: {e}")),
+        }
+    }
+    if errors.is_empty() {
+        return Err("VizieR のミラーがありません".into());
+    }
+    Err(errors.join(" / "))
+}
+
 /// 天体名 → (RA, Dec, 説明)。オンラインで引き、結果を既定の cache.json に覚える(設計書 4.4 の API)。
 pub fn resolve_target_name(name: &str) -> Result<(f64, f64, String), String> {
     let r = resolve_target(name, true, &cache::cache_path(), &|_| {})?;
     Ok((r.ra, r.dec, r.note))
 }
 
-/// 天体名 → 座標(Python の `resolve_target_name(name, online)` と同じ流れ)。
+/// 天体名 → 座標(Python の `resolve_target_name(name, online)` と同じ流れ)。クロスマッチ表は使わない。
 ///
 /// `online` が偽なら cache.json だけを見る。`log` には Python 版と同じ文言で経過を書く。
 pub fn resolve_target(name: &str, online: bool, cache_file: &Path, log: &dyn Fn(&str)) -> Result<Resolved, String> {
-    resolve_target_with(name, online, cache_file, &SESAME_URLS, VIZIER_URL, log)
+    resolve_target_with(name, online, cache_file, None, &SESAME_URLS, &VIZIER_URLS, log)
 }
 
-/// [`resolve_target`] で問い合わせ先を指定できるもの(テスト用)。
+/// [`resolve_target`] に、ローカルのクロスマッチ表のパスを渡せるもの。`local` のファイルが無ければ [`resolve_target`] と同じ。
+pub fn resolve_target_local(
+    name: &str,
+    online: bool,
+    cache_file: &Path,
+    local: Option<&Path>,
+    log: &dyn Fn(&str),
+) -> Result<Resolved, String> {
+    resolve_target_with(name, online, cache_file, local, &SESAME_URLS, &VIZIER_URLS, log)
+}
+
+/// ローカルのクロスマッチ表を開く。ファイルが無ければ黙って None、壊れていればログに書いて None。
+fn open_local(local: Option<&Path>, log: &dyn Fn(&str)) -> Option<LocalCatalog> {
+    let p = local?;
+    if !p.is_file() {
+        return None;
+    }
+    match LocalCatalog::open(p) {
+        Ok(c) => Some(c),
+        Err(e) => {
+            log(&format!("  - ローカルのクロスマッチ表は使えません ({e})"));
+            None
+        }
+    }
+}
+
+/// [`resolve_target_local`] で問い合わせ先を指定できるもの(テスト用)。
 pub fn resolve_target_with(
     name: &str,
     online: bool,
     cache_file: &Path,
+    local: Option<&Path>,
     sesame: &[&str],
-    vizier: &str,
+    vizier: &[&str],
     log: &dyn Fn(&str),
 ) -> Result<Resolved, String> {
     let cached = || cache::lookup_target(&cache::load_cache_at(cache_file), name);
@@ -273,23 +338,68 @@ pub fn resolve_target_with(
         sesame: None,
         gaia: None,
         from_cache: true,
+        local: None,
     };
+    // IAU の星の固有名なら、HIP 番号(無ければ SIMBAD での名前)で検索する。覚えるときの名前は入力のまま
+    let named = star_names::find(name);
+    let query = match &named {
+        Some(st) => {
+            log(&format!("\n'{name}' は IAU の星の固有名 {} です。{} で検索します。", st.describe(), st.query()));
+            st.query()
+        }
+        None => name.to_string(),
+    };
+    let mut cat = open_local(local, log);
+    if let (Some(c), Some(cn)) = (cat.as_mut(), gaia_local::parse_cat_name(&query)) {
+        match c.lookup(cn) {
+            Ok(Some(s)) => {
+                let what = match s.source {
+                    gaia_local::PosSource::GaiaDr4 => "Gaia DR4".to_string(),
+                    gaia_local::PosSource::GaiaDr3 => "DR4 に無い星。Gaia DR3 の位置".to_string(),
+                    other => format!("Gaia と対応付けられなかった星。{} の位置", other.label()),
+                };
+                let mag = s.mag.map_or(String::new(), |m| format!(", {}={m:.2}", s.source.mag_label()));
+                log(&format!("\n'{query}' をローカルのクロスマッチ表で検索しました。"));
+                log(&format!("  - {cn}: RA={:.6}° Dec={:.6}° ({what}{mag}, 元期 J{:.1})", s.ra, s.dec, c.epoch));
+                return Ok(Resolved {
+                    ra: s.ra,
+                    dec: s.dec,
+                    note: format!("ローカルのクロスマッチ表 ({what}{mag})"),
+                    sesame: None,
+                    gaia: s.source.is_gaia().then_some((s.mag, 1)),
+                    from_cache: false,
+                    local: Some(s),
+                });
+            }
+            Ok(None) => {
+                if c.no_position(cn).unwrap_or(false) {
+                    log(&format!("  - {cn} は星表に番号だけがあり、位置のデータがありません (削除された番号や空のレコード)"));
+                } else {
+                    log(&format!("  - {cn} はローカルのクロスマッチ表にありません (その番号の星は星表にありません)"));
+                }
+            }
+            Err(e) => log(&format!("  - ローカルのクロスマッチ表を読めません ({e})")),
+        }
+    }
     if !online {
         return match cached() {
             Some(hit) => {
                 log(&format!("  (オフライン) 以前調べた座標を再利用します: {name}"));
                 Ok(from_cache(hit))
             }
-            None => {
-                let msg = format!("オフラインでは '{name}' を座標に変換できません。赤経赤緯を直接入力してください。");
-                log(&format!("  ❌ {msg}"));
-                Err(msg)
-            }
+            None => match &named {
+                Some(st) => Ok(from_star_list(st, cat.as_mut(), log)),
+                None => {
+                    let msg = format!("オフラインでは '{name}' を座標に変換できません。赤経赤緯を直接入力してください。");
+                    log(&format!("  ❌ {msg}"));
+                    Err(msg)
+                }
+            },
         };
     }
 
-    log(&format!("\n'{name}' の座標を調べています..."));
-    let (sra, sdec) = match sesame_lookup(name, sesame) {
+    log(&format!("\n'{query}' の座標を調べています..."));
+    let (sra, sdec) = match sesame_lookup(&query, sesame) {
         Ok(c) => c,
         Err(e) => {
             log(&format!("  ❌ 名前を解決できませんでした: {e}"));
@@ -298,7 +408,10 @@ pub fn resolve_target_with(
                     log("  → 以前調べた座標を使います。");
                     Ok(from_cache(hit))
                 }
-                None => Err(format!("名前を解決できませんでした: {e}")),
+                None => match &named {
+                    Some(st) => Ok(from_star_list(st, cat.as_mut(), log)),
+                    None => Err(format!("名前を解決できませんでした: {e}")),
+                },
             };
         }
     };
@@ -311,8 +424,30 @@ pub fn resolve_target_with(
         sesame: Some((sra, sdec)),
         gaia: None,
         from_cache: false,
+        local: None,
     };
-    match gaia_nearest(sra, sdec, vizier) {
+    // ローカルのクロスマッチ表があれば、その Gaia の星で精密化する(見つからなければ VizieR の DR3 へ。表の Gaia の星は G 16 等までそろっている)
+    if let Some(c) = cat.as_mut() {
+        match c.nearest(sra, sdec, GAIA_RADIUS_ARCSEC) {
+            Ok(Some((s, n))) if s.source.is_gaia() => {
+                let extra = match s.mag {
+                    Some(g) => format!(" (G={g:.2}, 候補 {n} 個中で最も近い星)"),
+                    None => format!(" (候補 {n} 個中で最も近い星)"),
+                };
+                let what = s.source.label();
+                log(&format!("  - {what} で精密化 (ローカルのクロスマッチ表): RA={:.6}° Dec={:.6}°{extra}", s.ra, s.dec));
+                out.ra = s.ra;
+                out.dec = s.dec;
+                out.gaia = Some((s.mag, n));
+                out.note = format!("{what} で精密化 (ローカルのクロスマッチ表){extra}");
+                out.local = Some(s);
+            }
+            Ok(_) => log("  - ローカルのクロスマッチ表の 5″ 以内に G 16 等までの Gaia の星はありません。VizieR の Gaia DR3 を見ます。"),
+            Err(e) => log(&format!("  - ローカルのクロスマッチ表を読めません ({e})。VizieR の Gaia DR3 を見ます。")),
+        }
+    }
+    let dr3 = if out.local.is_some() { Ok(None) } else { gaia_nearest_any(sra, sdec, vizier, log) };
+    match dr3 {
         Ok(Some((row, n))) => {
             out.ra = row.ra;
             out.dec = row.dec;
@@ -333,6 +468,34 @@ pub fn resolve_target_with(
         log(&format!("  - 座標を覚えられませんでした ({e})"));
     }
     Ok(out)
+}
+
+/// 固有名の一覧の座標(J2000)を使う。ローカルのクロスマッチ表があれば、その 5″ 以内の Gaia の星で精密化する。覚えない
+/// (一覧はいつでも引けるため)。
+fn from_star_list(st: &NamedStar, cat: Option<&mut LocalCatalog>, log: &dyn Fn(&str)) -> Resolved {
+    log(&format!("  → IAU の星の固有名の一覧の座標を使います: {} (J2000)", hmsdms(st.ra, st.dec)));
+    let mut out = Resolved {
+        ra: st.ra,
+        dec: st.dec,
+        note: "IAU の星の固有名の一覧の座標 (J2000)".into(),
+        sesame: None,
+        gaia: None,
+        from_cache: false,
+        local: None,
+    };
+    if let Some(c) = cat
+        && let Ok(Some((s, n))) = c.nearest(st.ra, st.dec, GAIA_RADIUS_ARCSEC)
+        && s.source.is_gaia()
+    {
+        let what = s.source.label();
+        log(&format!("  - {what} で精密化 (ローカルのクロスマッチ表): RA={:.6}° Dec={:.6}°", s.ra, s.dec));
+        out.ra = s.ra;
+        out.dec = s.dec;
+        out.gaia = Some((s.mag, n));
+        out.note = format!("IAU の星の固有名の一覧の座標を {what} で精密化 (ローカルのクロスマッチ表)");
+        out.local = Some(s);
+    }
+    out
 }
 
 /// astropy の `to_string('hmsdms', precision=3)` に近い表示(ログ用)。

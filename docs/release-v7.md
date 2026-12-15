@@ -1265,3 +1265,18 @@ d82e554323f486e3d59d3d10a24ccb70dcb9a82f8b766cb13f1d04b751b95ca0  zahyou_native-
 4dc31b7714718e75a08262f0ec18e59398f7a80b61a8dcd5899b71529c5546e9  zahyou_native-11.0.0-cp39-abi3-manylinux_2_28_x86_64.whl
 16461f5ac552a9b6b19dc5ce531e85b247657bd85372d2fe42513671151a37a6  zahyou_native-11.0.0-cp39-abi3-win_amd64.whl
 ```
+
+### v12 の準備(2026-12-15。ユーザーの指示「置いて」「リリースはv12で」= クロスマッチ表は v12 の Release に置く)
+
+- v12 から、クロスマッチ表 `gaia-dr4-g16.zgaia`(2,137,636,640 バイト、SHA256 `1e22341c…2abb`。作り方は [gaia-dr4-local.md](gaia-dr4-local.md))を
+  v12 の Release のアセットにする。exe が表をダウンロードする URL は `releases/download/v12/gaia-dr4-g16.zgaia`
+  (`rs/crates/zahyou-net/src/gaia_local.rs` の `TABLE_URL`)で、表を作り直すまでは v13 以降の exe もこの URL を使う。
+  <strong>v12 の Release は消さない</strong>(消すと v12 以降の exe が表をダウンロードできなくなる)。表を作り直したら新しい版の Release に置き、
+  `TABLE_URL`・`TABLE_SIZE`・`TABLE_SHA256` を書き換える(前の版の exe は前の URL を使い続けるので、前の Release も消さない)
+- GitHub の Release のアセットは 1 ファイル 2 GiB(2,147,483,648 バイト)までで、表はその少し下。作り直して上限を超えたら、置き方を考え直す
+- 2026-12-15 に、v12 の Release を下書きで作り、表だけを先にアップロードした(PR #73 はまだ main に入っていないので、exe などはまだ作れない)。
+  下書きは利用者にも更新の確認にも見えない(`releases/latest` は下書きを返さず、β の版の確かめ方 `select_prerelease_update` も下書きを飛ばす)
+- 公開のときは、8 節の `gh release create v12 …` の代わりに、この下書きへ 6 節のアセット 11 個を `gh release upload v12 --repo Akashi3060/zahyou …` で足し、
+  本文を `gh release edit v12 --notes-file …` で書いてから、`--draft=false --latest` で出す。タグ `v12` は先に main の commit に打って push しておく
+  (下書きにはまだタグが無いので、push したタグがそのまま使われる)。出す前の確かめでは、アセットは 12 個(11 個と表)
+- `SHA256SUMS.txt` は今までどおり `make_release_assets.py` が作るアセットだけを載せる(表は入れない)。表の SHA256 は Release の本文と exe(`TABLE_SHA256`)に書く

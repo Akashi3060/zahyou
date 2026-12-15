@@ -2,7 +2,9 @@
 //!
 //! - 更新: GitHub Releases の最新版と動いている exe を SHA256 で突き合わせ、改名方式で入れ替える([`update`])
 //! - インデックスファイル: astrometry.net 形式のインデックスファイル(index-*.fits)をダウンロードする([`index_dl`])
-//! - 天体名: Sesame で引いて VizieR の Gaia DR3 で精密化する([`target`])。結果は cache.json に覚える([`cache`])
+//! - 天体名: Sesame で検索して VizieR の Gaia DR3 で精密化する([`target`])。結果は cache.json に覚える([`cache`])。
+//!   ローカルにクロスマッチ表(Gaia DR4)があれば、HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号はそこで検索し、精密化もそこで行う([`gaia_local`])。
+//!   IAU の星の固有名は HIP 番号などに置き換えて検索する([`star_names`])
 //! - オンライン解析: nova.astrometry.net の API([`nova`])
 //!
 //! Python 版の基準実装は gui/zahyou_update.py・gui/zahyou_env.py・dev/zahyou_core.py
@@ -12,16 +14,22 @@
 #![forbid(unsafe_code)]
 
 pub mod cache;
+pub mod gaia_local;
 mod http;
 pub mod index_dl;
 pub mod nova;
 pub mod pyfmt;
+pub mod star_names;
 pub mod target;
 pub mod update;
 
 pub use cache::{
     CachedTarget, cache_path, cached_target, remember_scale, remember_target, remembered_scale,
     rig_key, target_key,
+};
+pub use gaia_local::{
+    CatName, LocalCatalog, LocalStar, PosSource, TableSource, fetch_table, parse_cat_name,
+    table_source, table_state,
 };
 pub use index_dl::{
     FetchOptions, FetchResult, G41_BASE, LITE_BASE, RECOMMENDED_MIN_FOV, SCALE_FOV, SCALE_MB,
@@ -31,7 +39,8 @@ pub use index_dl::{
     Validator, validate_with_index,
 };
 pub use nova::{NovaSolution, OnlineRequest, api_key_from_env, solve_online};
-pub use target::{Resolved, resolve_target, resolve_target_name};
+pub use star_names::NamedStar;
+pub use target::{Resolved, resolve_target, resolve_target_local, resolve_target_name};
 pub use update::{
     ApplyOutcome, ReleaseInfo, UpdateCheck, UpdateState, apply_update, check_update,
     cleanup_old_versions, download_update, update_blocked_reason,
