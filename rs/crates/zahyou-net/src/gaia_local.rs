@@ -582,8 +582,10 @@ pub struct TableSource {
     pub sha256: String,
 }
 
-/// 配っている表の URL(GitHub の Release「gaia-dr4-g16-v3」のアセット。v3 は形式のバージョン)。
-pub const TABLE_URL: &str = "https://github.com/Akashi3060/zahyou/releases/download/gaia-dr4-g16-v3/gaia-dr4-g16.zgaia";
+/// 配っている表の URL(GitHub の Release「v12」のアセット。表を使い始めた版の Release に置いた)。
+/// 表を作り直したら新しい版の Release に置いて、ここと大きさ・SHA256 を書き換える。前の版の exe は前の URL を使い続けるので、
+/// 表を置いた Release は消さない。
+pub const TABLE_URL: &str = "https://github.com/Akashi3060/zahyou/releases/download/v12/gaia-dr4-g16.zgaia";
 /// 配っている表の大きさ [バイト](表を作り直したら書き換える)
 pub const TABLE_SIZE: u64 = 2_137_636_640;
 /// 配っている表の SHA256
