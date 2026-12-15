@@ -1319,3 +1319,54 @@ d82e554323f486e3d59d3d10a24ccb70dcb9a82f8b766cb13f1d04b751b95ca0  zahyou_native-
   5. 公開中の v11 の exe(のコピー、一時の LOCALAPPDATA)で「更新を確認」→「更新する」が v12 に入れ替わり、`zahyou.exe.old` が v12 の起動で消えること
   6. 配布ページの差し替え(v11 と同じ。`zahyou_v11.ipynb` は中身を v12 のものに入れ替えてから `zahyou_v12.ipynb` に改名する。表は置かない)
   7. wiki のブランチ `release-v12` を master へ入れて push する
+
+### v12(タグ `v12`。2026-12-15 12:09 JST に公開。ユーザーの指示「v12 を公開する」)
+
+上の「v12 の準備」の「残り」を、この順に行った。
+
+1. PR #74 を merge commit で main へ入れた(`be72026`)。マージの前に、PR の CI 5 件(collect と wheel 4 つ)が先頭の `7ae1929` で通ったのを確かめた。
+   main の中身は `7ae1929` と同じ(tree `d6c44b7`)で、exe をビルドした `9d5e1ff` から `rs/` は変わっていない(そのあとの直しはこの文書だけ)。
+   ブランチ `release-v12` は消した(origin と手元)。
+2. main で wheels ワークフローを動かした(run `49451851006`、4 つの OS・CPU とも success)。wheel 4 つを `%USERPROFILE%\zahyou-wheels-v12` へダウンロードし、
+   `make_release_assets.py --wheels` でアセット 11 個を作った。6 つの検査が全部 OK、`sha256sum -c` も OK。
+   - 公開の前に、Windows の wheel を一時の venv に入れて `dev/test_native.py` を回した(9/9)
+3. タグ `v12` を `be72026` に打って push した(v11 と同じ軽量タグ)。
+4. 下書きの v12 にアセット 11 個を足した。アセットは表と合わせて 12 個で、digest は SHA256SUMS.txt の 10 個と、表は `TABLE_SHA256` と一致した。
+   本文を `gh release edit v12 --notes-file …` で書いた。
+   - `gh api markdown` で HTML に変換して、太字にならずに残る `**` が 0 個であることを確かめた。
+   - 最初の下書きでは「CC BY-NC 3.0 IGO（https://…/igo/）で配ります…」の URL が後ろの日本語までリンクになっていたので、`[CC BY-NC 3.0 IGO](…)` の形に直した。
+   - HTML のリンク 26 個のうち 25 個は 200。`https://nova.astrometry.net/` だけは手元から応答が無かった(タイムアウト。v11 の本文にもある同じリンク)。
+   - prerelease=false・タイトル「zahyou v12」を見てから `--draft=false --latest` で出した。`releases/latest` は v12、`expanded_assets/v12` も 200。
+   - exe の［準備］タブと同じ URL(`releases/download/v12/gaia-dr4-g16.zgaia`)に Range で先頭 64 バイトを頼むと 206 が返り、
+     `Content-Range: bytes 0-63/2137636640`、先頭は `ZGAIADR4`。
+5. 公開中の v11 の exe(`bf39a323…`)を一時のフォルダーにダウンロードし、一時の LOCALAPPDATA で `--update-check --update-apply` を動かした。
+   - 「新しいバージョンがあります: v12 (2026-12-15 版 / 14 MB)」と出て、SHA256 が一致し、入れ替わった(`zahyou.exe` = `980b8bb2…`、`zahyou.exe.old` = v11)。
+   - v12 を一時の設定(API キーを空)で 1 回起動すると、0.5 秒で `zahyou.exe.old` が消えた。起動したその 1 つだけを閉じた。
+   - ノートブックのセル A の 2 つ目の pip の行と同じ形(`--no-index --find-links …/expanded_assets/v12`)で、一時の venv に zahyou-native 12.0.0 が入り、import できた。
+   - 利用者の cache.json・gui.json は前後で同じ。
+6. 配布ページを差し替えた。TrueNAS の root(一時 cronjob)で、スクリプトは先に新しいファイルの SHA256 と、今の中身が v11 であることを確かめる。
+   - 差し替えの前に、配布フォルダーの実体と公開共有の PROPFIND の一覧が同じ 12 ファイルであることを確かめた。
+   - `cat >` で中身を入れ替えたもの: `zahyou.exe`・`zahyou_engine.py`・`THIRD-PARTY-NOTICES.md`・マニュアル v4・`はじめにお読みください.txt`(v12 向け。BOM 付き・CRLF)。
+   - `zahyou_v11.ipynb` は中身を v12 のものに `cat >` で入れ替えてから、`mv` で `zahyou_v12.ipynb` にした。
+   - inode・所有者・ACL は前のまま(ノートブックの ACL の違いは `# File:` の名前の行だけ)。`LICENSE.txt`・`SHA256SUMS.txt`(zip 用)・インデックスファイルの zip は触っていない。
+     クロスマッチ表は配布ページには置いていない(exe の［準備］タブが GitHub からダウンロードする)。
+   - 公開 URL(public.php/webdav)から 6 つと `LICENSE.txt` をダウンロードして、SHA256 がアセットと同じことを確かめた。`zahyou_v11.ipynb` は 404。
+     PROPFIND の一覧も、数十秒後には `zahyou_v12.ipynb` に変わった(差し替えの直後は前の名前が残っていた)。
+   - 置き場の `_claude-tmp/zahyou-v12-swap` は root で消し、一時 cronjob も消した(`_claude-tmp` のほかのものには触れていない)。スクリプト・ログ・本文・説明文のバックアップは
+     作者の手元の `Documents\claude\zahyou\release-backup\v12-release-20261215\`。
+7. wiki のブランチ `release-v12` を master へ fast-forward で入れて push した(`b49c28f`)。公開の wiki に「v12 で変わったこと」が出ることを確かめた。
+
+アセット(`SHA256SUMS.txt`。表 `gaia-dr4-g16.zgaia` は入れていない):
+
+```
+980b8bb20ef6b5dbb703ec079aca29c6e7215c1b59b8bcea27eeba59e4036dac  zahyou.exe
+9dc512ef9813a1b9ed543de646e104b660acf09f8736173640d976abe35dbd1a  zahyou_v12.ipynb
+f98b3ec543f3f77e0821f0360ac9cbc02e73d19df8bfdcdf575d0a7646699cfb  zahyou_engine.py
+5d4b85ddba541ff85a62c9779a00a08f695967b903a2f316f72429cc2a6cbcc8  zahyou-manual-v4.pdf
+4efc7babf6be215d508636aefa67428a28d1c9977b02d1b580c47b26dd34a3f8  LICENSE.txt
+4681fa11d618e807c3c22e3805a799ec5b346a97ffd35e12ab0193b91a634314  THIRD-PARTY-NOTICES.md
+05fd42a0845bf06640cbc3d2c8021666fe77233a4b6b1429afcb3ec63db3e893  zahyou_native-12.0.0-cp39-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl
+80ec5b6021815108ee460d061158f54adfd1950e1d7cc1337dc93b9924fb1ad2  zahyou_native-12.0.0-cp39-abi3-manylinux_2_28_aarch64.whl
+430263162e994a422fe522f95648a68515234e8e42a50536bc9116b16d37bd46  zahyou_native-12.0.0-cp39-abi3-manylinux_2_28_x86_64.whl
+8476a17fcda9ff8aae9bd32b19e8458473193b0fc0d0407bc19e005ee31b9a82  zahyou_native-12.0.0-cp39-abi3-win_amd64.whl
+```
