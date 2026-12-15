@@ -10,7 +10,7 @@
 下の LICENSE —— MIT ライセンス —— が及ぶのは **zahyou 自身のソースコードだけ**です。
 
     rs/app/ / rs/crates/ / rs/tools/ / rs/testdata/(Rust 版)
-    zahyou_engine.py / zahyou_v11.ipynb / dev/ / docs/(Python 版)
+    zahyou_engine.py / zahyou_v12.ipynb / dev/ / docs/(Python 版)
     tools/gaia-dr4/(クロスマッチ表を作る Python)
 
 オフライン解析のエンジン(`zahyou-solver`・`zahyou-index`・`zahyou-wcs`)も zahyou 自身のコードです。

@@ -1280,3 +1280,42 @@ d82e554323f486e3d59d3d10a24ccb70dcb9a82f8b766cb13f1d04b751b95ca0  zahyou_native-
   本文を `gh release edit v12 --notes-file …` で書いてから、`--draft=false --latest` で出す。タグ `v12` は先に main の commit に打って push しておく
   (下書きにはまだタグが無いので、push したタグがそのまま使われる)。出す前の確かめでは、アセットは 12 個(11 個と表)
 - `SHA256SUMS.txt` は今までどおり `make_release_assets.py` が作るアセットだけを載せる(表は入れない)。表の SHA256 は Release の本文と exe(`TABLE_SHA256`)に書く
+- **v12 の準備の中身**(ユーザーの指示「v12 を公開する」。PR #74、ブランチ `release-v12`(main の `bcbf440` から)):
+  - v11 のあとに main へ入った変更で、exe とノートブック版の動きが変わるのは PR #73 だけ(クロスマッチ表・星の固有名・VizieR の切り替え)。
+    解析の部分(`zahyou-solver`・`zahyou-index`・`zahyou-wcs`・`zahyou-image`・`dev/solver_*.py`)は v11 から変わっていない。
+    ノートブック版の変更は `dev/zahyou_core.py` の VizieR の切り替えだけ
+  - **［準備］タブ**: 最初の v12 の exe は `--selftest` が 24/25 で、「部品がウィンドウの中にある: クロスマッチ表をダウンロード」が 1180×780・1000×660 の
+    両方で落ちた。クロスマッチ表の枠が左の列(スクロールする)のいちばん下にあり、既定の大きさでは隠れていたため。枠を右の列のログの上へ移した
+    (`env_tab.rs` の `env_gaia`)。説明文の「G 16 等までの」と「Gaia」の間に空白が無かった(行の継ぎ目の `\` で消えていた)のも直した
+  - **バージョン**: `rs/Cargo.toml`・`rs/py/Cargo.toml` を `12.0.0` に(バージョン名 `v12`)。2 節の表のとおり、`Cargo.lock` 2 つ、
+    `zahyou_v11.ipynb` → `zahyou_v12.ipynb`(git mv)、`NB_VERSION = "v12"` と `build_nb.py`、THIRD-PARTY-NOTICES 2 つを直した
+    (Cargo.lock の差は zahyou のクレートのバージョンだけ、NOTICES の差はノートブックの名前の 1 行だけ)
+  - README・`dev/make_manual.py`・`dev/README.md` を v12 向けに(v12 で変わったこと・［準備］タブのクロスマッチ表の節・v11 から入れ替える・
+    ノートブックの名前・起動と大きさ・マニュアル 2.3 の天体名と 2.4 のクロスマッチ表・9.2 の置き場所・付録 B のライセンスの表)。
+    マニュアル v4 を作り直した(34 → 35 ページ)
+  - 画面写真は `app-prepare`・`app-index`・`app-help` の 3 枚を v12 の exe で撮り直した(ほかの 10 枚は v11 と同じ画面なので変えていない)。
+    一覧表の行が増えた分、`shoot_docs.py` の `INDEX_BOX` を 22 pt 下げた
+- **道具**: rustc 1.100.1・cargo 1.100.1・gcc 16.2.0(Rev7)(v11 は rustc 1.100.0)
+- **exe**: 4 節の置き換えを付けてビルドした。
+  - 14,253,568 バイト、SHA256 `980b8bb20ef6b5dbb703ec079aca29c6e7215c1b59b8bcea27eeba59e4036dac`。作者のホームのパスは 0 か所(`/cargo` 500・`/zahyou` 2)
+  - `--engine-check` の version=v12、`--selftest --offline` 25/25
+  - `--update-check` は「最新版です (v12)。公開されている最新版 v11 より新しいバージョンを使っています。」
+  - 最初の描画まで: DirectX 12 で 0.41〜0.42 秒、OpenGL で 0.69〜0.74 秒(3 回ずつ)。v11 の記録(0.32〜0.35・0.20〜0.23)より遅いが、
+    同じ日に公開中の v11 の exe を交互に測っても DirectX 12 で 0.41〜0.48 秒・OpenGL で 0.72〜0.76 秒だったので、版ではなく PC の状態による違い
+    (描画は「OpenGL 3.3 / NVIDIA 617.42」)。README とマニュアルにそう書いた
+- **テスト**(4 節の置き換えを付けて): `cargo test --workspace -- --include-ignored --skip live` で **355/355**(15 分 6 秒)、`cargo clippy --workspace --all-targets -- -D warnings` 指摘 0、
+  `test_make_release_assets.py`(この exe を渡して)36 本通過、`test_tools.py` 通過、`dev/test_solver_core.py` 46/46、`dev/test_robust.py` 43/43、
+  `dev/test_online_settings.py` 18/18。解析の部分を変えていないので `dev/test_solver_real.py --engine --both`(44 分)は回していない。
+  利用者の cache.json・gui.json は前後で同じ
+- PR #74 の CI(collect と wheel 4 つ)は通った
+- wiki は手元の `zahyou.wiki` のブランチ `release-v12` に v12 向けの直しまでコミットしてある(push していない)
+- Release の本文と配布ページの `はじめにお読みください.txt` の下書きは、作者の手元の `Documents\claude\zahyou\release-backup\v12-release-20261215\`
+- **残り**(v11 のときと同じ順。Release は下書きがあるので 4 だけ違う):
+  1. この PR を merge commit で main へ。ブランチ `release-v12` を消す
+  2. main で wheels ワークフローを動かし、wheel 4 つを `$USERPROFILE/zahyou-wheels-v12` へダウンロードして、`make_release_assets.py --wheels` でアセット 11 個をそろえる
+  3. タグ `v12` を merge の commit に打って push
+  4. 下書きの v12 にアセット 11 個を足し、本文を書き、prerelease=false・タイトル「zahyou v12」・アセット 12 個・digest を見てから `--draft=false --latest` で出す。
+     `expanded_assets/v12` から wheel が入ること、exe の［準備］タブの URL から表がダウンロードできること(Range で先頭だけ)を確かめる
+  5. 公開中の v11 の exe(のコピー、一時の LOCALAPPDATA)で「更新を確認」→「更新する」が v12 に入れ替わり、`zahyou.exe.old` が v12 の起動で消えること
+  6. 配布ページの差し替え(v11 と同じ。`zahyou_v11.ipynb` は中身を v12 のものに入れ替えてから `zahyou_v12.ipynb` に改名する。表は置かない)
+  7. wiki のブランチ `release-v12` を master へ入れて push する
