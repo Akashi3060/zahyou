@@ -1,4 +1,5 @@
-//! [準備] タブ: インデックスファイルの表・まとめて準備・置き場所・おすすめ・必要なスケール・スケールの一覧・ログ。
+//! [準備] タブ: インデックスファイルの表・まとめて準備・置き場所・おすすめ・必要なスケール・スケールの一覧(左の列)、
+//! クロスマッチ表・ログ(右の列)。
 
 use eframe::egui::{self, RichText, TextEdit};
 
@@ -19,6 +20,8 @@ impl ZahyouApp {
                 widgets::scroll(ui, th, area, |ui| self.env_left(ui));
             });
         egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 0, top: 0, bottom: 4 })).show_inside(ui, |ui| {
+            self.env_gaia(ui);
+            ui.add_space(8.0);
             widgets::head(ui, th, "ログ");
             ui.add_space(2.0);
             self.log_view(ui, false);
@@ -166,8 +169,11 @@ impl ZahyouApp {
         for (name, rect) in placed {
             self.placed.push(Placed { name, rect, frame: grect });
         }
-        ui.add_space(8.0);
+    }
 
+    /// クロスマッチ表の枠(右の列のログの上。左の列のいちばん下に置くと、既定のウィンドウの大きさでは隠れて見えないため)
+    fn env_gaia(&mut self, ui: &mut egui::Ui) {
+        let th = self.th;
         // クロスマッチ表(任意)。インデックスファイルと同じ置き場所に置く
         let src = zahyou_net::table_source();
         let (placed, grect) = widgets::group(ui, th, "クロスマッチ表 (Gaia DR4、任意)", |ui| {
@@ -177,7 +183,7 @@ impl ZahyouApp {
                 th,
                 "HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号と Gaia の星を対応付けた表です。全部の星表番号から、ネットにつながずに星の位置を\
                  検索できます (位置は Gaia DR4、無ければ Gaia DR3、Gaia に無い星は元の星表)。IAU の星の固有名も HIP 番号などに\
-                 置き換えてこの表で検索します。ほかの名前 (HD など) はネットで検索したあと、この表の G 16 等までの\
+                 置き換えてこの表で検索します。ほかの名前 (HD など) はネットで検索したあと、この表の G 16 等までの \
                  Gaia の星で位置を精密化します。",
             );
             ui.add_space(4.0);
