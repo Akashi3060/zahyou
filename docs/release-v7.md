@@ -1370,3 +1370,51 @@ f98b3ec543f3f77e0821f0360ac9cbc02e73d19df8bfdcdf575d0a7646699cfb  zahyou_engine.
 430263162e994a422fe522f95648a68515234e8e42a50536bc9116b16d37bd46  zahyou_native-12.0.0-cp39-abi3-manylinux_2_28_x86_64.whl
 8476a17fcda9ff8aae9bd32b19e8458473193b0fc0d0407bc19e005ee31b9a82  zahyou_native-12.0.0-cp39-abi3-win_amd64.whl
 ```
+
+
+### v13 の準備(2026-12-19。ユーザーの指示「zahyouの英語版を出したい。…GUIのみ(jupyterは不要)でいい」→「実装から始める」→「マニュアルに進む」→「v13 の準備に進む」)
+
+画面を英語に切り替えられるようにした(PR #76。クレート `zahyou-i18n` の `tr("日本語", "English")`・`trf!`、下のバーの言語のプルダウン、gui.json の `"lang"`、起動の引数 `--lang ja|en`)。
+英語版のマニュアル `zahyou-manual-v4-en.pdf`(`dev/make_manual_en.py`。GUI だけ、30 ページ)と英語の画面写真(`docs/img/en/`、`rs/tools/shoot_docs.py --lang en`)を足した。
+`make_release_assets.py` の manual の検査は、日本語版と英語版の両方を作り直してバイト単位で比べる。アセットは英語版のマニュアルが増えて 12 個(クロスマッチ表は v12 の Release に置いたまま)。
+
+- バージョン 13.0.0(ノートブックは `zahyou_v13.ipynb`、wheel も 13.0.0)。同梱物の表示を作り直した
+- exe は 4 節の設定(`--remap-path-prefix`)で `rs/target-release` にビルドした: 14,361,600 バイト・`6f3b4476…`、rustc 1.100.1・gcc 16.2.0
+- `--first-frame`(各 3 回): DirectX 12 0.38〜0.42 秒・OpenGL(`--glow`)0.26〜0.33 秒。README・両方のマニュアル・wiki の値を直し、大きさの表記を「約 14 MB」に
+- 自己診断 日本語 25/25・英語(`--lang en`)25/25。英語では最初、［準備］タブの最後のボタンが最小のウィンドウ(1000×660)からはみ出したので、英語の説明を短くした
+- 画面写真は日本語・英語とも v13 の exe で撮り直し、両方の PDF を作り直した(日本語版は表紙の余白を 20 → 12 mm に詰めて 35 ページのまま)
+
+### v13(タグ `v13`。2026-12-19 15:16 JST に公開。ユーザーの指示「v13 を公開する」)
+
+1. PR #76 を merge commit で main へ入れた(`27b5bf9`)。マージの前に、PR の CI 5 件(collect と wheel 4 つ)が先頭の `17f000e` で通ったのを確かめた。
+   main の tree は `17f000e` と同じ(`6978621`)。ブランチ `i18n-english` は消した。
+2. main で wheels ワークフローを動かした(run `50452028122`、4 つとも success)。`make_release_assets.py --wheels` でアセット 12 個を作り、6 つの検査が全部 OK、`sha256sum -c` も OK。
+   - Windows の wheel を一時の venv に入れて `dev/test_native.py` 9/9
+   - 公開用の設定で `cargo test --workspace -- --include-ignored --skip live` 356/356。ノートブック版のエンジンのテスト 46/46・43/43・18/18
+3. タグ `v13` を `27b5bf9` に打って push し、下書きの Release にアセット 12 個を置いた。digest は SHA256SUMS.txt の 11 個と同じ。
+4. 本文を `gh release edit v13 --notes-file …` で書いた(日本語の本文の頭に、English の短い説明を `<details>` で入れた)。`gh api markdown` で `**` の残り 0、
+   リンクと画像 28 個は全部 200。`--draft=false --latest` で出した。`releases/latest` は v13、`expanded_assets/v13` も 200。
+   表の URL(`releases/download/v12/gaia-dr4-g16.zgaia`)に Range で頼むと 206・`bytes 0-63/2137636640`。
+5. 公開中の v12 の exe(`980b8bb2…`)を一時のフォルダーに落とし、一時の LOCALAPPDATA で `--update-check --update-apply`: 「新しいバージョンがあります: v13 (2026-12-19 版 / 14 MB)」、
+   SHA256 が一致して入れ替わった。v13 を 1 回起動すると 0.5 秒で `zahyou.exe.old` が消えた。ノートブックの pip の行と同じ形で、一時の venv に zahyou-native 13.0.0 が入った。
+6. 配布ページを差し替えた(TrueNAS の root の一時 cronjob 201。スクリプトは先に新しいファイルの SHA256 と、今の中身が v12 であることを確かめる)。
+   - `cat >` で中身を入れ替えたもの: `zahyou.exe`・`zahyou_engine.py`・`THIRD-PARTY-NOTICES.md`・マニュアル v4・`はじめにお読みください.txt`(v13 向け)。`zahyou_v12.ipynb` は中身を入れ替えてから `zahyou_v13.ipynb` に `mv`
+   - **英語版のマニュアル `zahyou-manual-v4-en.pdf` を足した**(`LICENSE.txt` を `cp -p` した上に中身を書いた。所有者 AstroKIT:YoFu・mode 664・trivial ACL でほかと同じ)
+   - inode・所有者・ACL は前のまま。公開 URL から 7 つを落として SHA256 がアセットと同じ、`zahyou_v12.ipynb` は 404。置き場と cronjob は消した
+7. wiki のブランチ `release-v13` を master へ fast-forward で入れて push した(`fd83940`)。
+
+アセット(`SHA256SUMS.txt`):
+
+```
+6f3b4476e637c032cbdc3bd315dc659c4df624489f2c3f5f13fa127b17f073f1  zahyou.exe
+6ea10f177c0c002d384b4cce7c14fffac0ce345a481af0efcede893e2dcf96a9  zahyou_v13.ipynb
+fbe80b8b21dfa56b54879673beaf8ee53d4ca930ba7875663f8cfa405138d539  zahyou_engine.py
+154a1d97cbdcb3504b940c0eff055cc9f9c48b4878a3de68339fa5bee3e7e508  zahyou-manual-v4.pdf
+b4bd49040e734af8531fd1c69a2097e024af8596ed7011db9f3656769159fe29  zahyou-manual-v4-en.pdf
+4efc7babf6be215d508636aefa67428a28d1c9977b02d1b580c47b26dd34a3f8  LICENSE.txt
+387ba6657b5a15e7c0a184381163ceac753b1b89337e8a068a61359172501c12  THIRD-PARTY-NOTICES.md
+fec5fa02f93b1e42d58d4be351df409ce851bd60b0a46649c9236646e36119f7  zahyou_native-13.0.0-cp39-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl
+cec308e897376e89c3c7a30d9fbaec25877a9a4cdd9555cd4bc60eaae5e3ff0b  zahyou_native-13.0.0-cp39-abi3-manylinux_2_28_aarch64.whl
+54512e5e360f63cc46e18d2dbfcf62ea4162ac3e0a678e701de30d6b55a86e6c  zahyou_native-13.0.0-cp39-abi3-manylinux_2_28_x86_64.whl
+28907731cd74bf64d81a88542ea86e9474fa92bebb2295c0483de6946386d5b9  zahyou_native-13.0.0-cp39-abi3-win_amd64.whl
+```
