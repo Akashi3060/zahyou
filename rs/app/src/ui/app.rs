@@ -162,6 +162,7 @@ pub struct ZahyouApp {
 impl ZahyouApp {
     pub fn new(ctx: &egui::Context, fonts: FontReport, opts: Options) -> ZahyouApp {
         let s = Settings::load();
+        zahyou_i18n::set_lang(s.lang);
         let th = theme::theme(s.theme);
         let (tx, rx) = channel();
         let mut marks = BTreeMap::new();
@@ -437,6 +438,13 @@ impl ZahyouApp {
         self.s.theme = self.s.theme.toggled();
         self.th = theme::theme(self.s.theme);
         theme::apply(&self.ctx, self.th);
+        self.save_settings();
+    }
+
+    /// 画面とログの言語を切り替える(次の描画から全部の文字が変わる。出したログはそのまま)
+    pub fn set_lang(&mut self, l: zahyou_i18n::Lang) {
+        self.s.lang = l;
+        zahyou_i18n::set_lang(l);
         self.save_settings();
     }
 
@@ -1067,13 +1075,32 @@ impl ZahyouApp {
             .show_separator_line(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let label = if self.s.theme == super::theme::ThemeName::Dark { "☀ 明るく" } else { "🌙 暗く" };
+                    let label = if self.s.theme == super::theme::ThemeName::Dark {
+                        zahyou_i18n::tr("☀ 明るく", "☀ Light")
+                    } else {
+                        zahyou_i18n::tr("🌙 暗く", "🌙 Dark")
+                    };
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let b = ui.add(egui::Button::new(label).min_size(egui::vec2(88.0, 0.0)));
                         if b.clicked() {
                             self.toggle_theme();
                         }
                         self.placed.push(Placed { name: "配色ボタン".into(), rect: b.rect, frame: self.window_rect });
+                        ui.add_space(6.0);
+                        // 言語のプルダウン(配色ボタンの左隣。名前はどちらの言語の画面でも「日本語」「English」)
+                        let mut lang = self.s.lang;
+                        let c = egui::ComboBox::from_id_salt("lang")
+                            .selected_text(lang.label())
+                            .width(84.0)
+                            .show_ui(ui, |ui| {
+                                for l in [zahyou_i18n::Lang::Ja, zahyou_i18n::Lang::En] {
+                                    ui.selectable_value(&mut lang, l, l.label());
+                                }
+                            });
+                        if lang != self.s.lang {
+                            self.set_lang(lang);
+                        }
+                        self.placed.push(Placed { name: "言語のプルダウン".into(), rect: c.response.rect, frame: self.window_rect });
                         ui.add_space(10.0);
                         let (value, since) = match self.progress {
                             Progress::Idle => (Some(0.0), None),

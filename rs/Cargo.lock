@@ -4011,6 +4011,7 @@ dependencies = [
  "ttf-parser",
  "wgpu",
  "winresource",
+ "zahyou-i18n",
  "zahyou-image",
  "zahyou-index",
  "zahyou-net",
@@ -4018,6 +4019,10 @@ dependencies = [
  "zahyou-solver",
  "zahyou-wcs",
 ]
+
+[[package]]
+name = "zahyou-i18n"
+version = "12.0.0"
 
 [[package]]
 name = "zahyou-image"
@@ -4028,6 +4033,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "tiff",
+ "zahyou-i18n",
  "zahyou-wcs",
 ]
 
@@ -4041,6 +4047,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "sha2",
+ "zahyou-i18n",
  "zahyou-wcs",
 ]
 
@@ -4052,6 +4059,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "ureq",
+ "zahyou-i18n",
  "zahyou-index",
 ]
 
@@ -4063,6 +4071,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "tiny-skia",
+ "zahyou-i18n",
  "zahyou-image",
  "zahyou-wcs",
 ]
@@ -4074,6 +4083,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "sha2",
+ "zahyou-i18n",
  "zahyou-image",
  "zahyou-index",
  "zahyou-wcs",
@@ -4084,6 +4094,7 @@ name = "zahyou-wcs"
 version = "12.0.0"
 dependencies = [
  "serde_json",
+ "zahyou-i18n",
 ]
 
 [[package]]

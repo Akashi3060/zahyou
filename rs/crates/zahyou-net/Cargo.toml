@@ -9,6 +9,8 @@ publish.workspace = true
 description = "zahyou のネットワーク: 更新の確認と入れ替え、星図データのダウンロード、天体名の解決、nova.astrometry.net"
 
 [dependencies]
+# 画面とログの言語(日本語 / English)
+zahyou-i18n = { workspace = true }
 # ダウンロードしたインデックスファイルの検査(表の大きさ・kd-tree の形まで。ヘッダーだけ読む)
 zahyou-index = { workspace = true }
 # TLS は rustls(ring)。gzip は付けない(Range で続きからダウンロードするときに Content-Length がずれるため)
