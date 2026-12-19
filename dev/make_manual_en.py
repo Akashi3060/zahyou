@@ -1,9 +1,9 @@
 """
 Builds the English edition of the zahyou Installation and User Guide v4 as a PDF.
 (Translated from make_manual.py. GUI (desktop app) only: the Jupyter notebook chapters are not included.
- v4 = zahyou v12 (Cargo version 12.0.0, version name in the window "v12"). The manual version stays v4.
+ v4 = zahyou v13 (Cargo version 13.0.0, version name in the window "v13"). The English edition was added in v13. The manual version stays v4.
  Analysis times and memory figures were measured with a development exe of v7 (2026-10-16);
- the exe size and startup time were measured with the v12 exe on 2026-12-15.)
+ the exe size and startup time were measured with the v13 exe on 2026-12-19.)
 
   python make_manual_en.py [output.pdf]
 
@@ -218,23 +218,23 @@ def build(out_path):
                   ms.ParagraphStyle("clead2", parent=st.body, fontSize=10,
                                     leading=17, alignment=1, textColor=MUTED)))
     add(Spacer(1, 10 * mm))
-    # exe size and startup time were re-measured with the v12 exe (docs/release-v7.md section 2)
+    # exe size and startup time were re-measured with the v13 exe (docs/release-v7.md section 2)
     ext(table([
-        ["What changed in v4 (zahyou v12)", ""],
+        ["What changed in v4 (zahyou v13)", ""],
         ["Offline analysis", "zahyou solves with its built-in engine. "
          "<b>Neither WSL nor astrometry.net is needed</b> (only the index files). "
          "v8 made it harder to get a wrong solution that matches only a few stars."],
         ["Analysis speed", "0.1 to 0.4 seconds per image offline "
          "(real images of 0.5 to 4 megapixels, measured with a development exe of v7; v8 and later are faster. "
          "The WSL-based v6 took about 4 seconds)."],
-        ["exe", "About 13 MB; the window appears in about 1 second (v6: 102 MB, about 4 seconds)"],
+        ["exe", "About 14 MB; the window appears in about 1 second (v6: 102 MB, about 4 seconds)"],
         ["Supported field of view", "4′ to 2000′ (focal lengths up to about 4800 mm; same as v6)"],
-        ["Version", "v12. If you install the crossmatch table (optional, 2.4), you can look up "
-         "HIP, TYC, UCAC4, SAO, XZ and ZC catalog numbers without going online. "
-         "You can also specify the target by an IAU proper star name (such as Vega) "
-         "(v11 solves more images that have no dark-frame correction, and v10 fixed the check for "
-         "images with black stars on a white background). "
-         "From v6 to v11, \"Check for updates\" then \"Update\" on the [Help] tab swaps in the new version (7.1)."],
+        ["Version", "v13. The window and the log can now be switched to English "
+         "(the drop-down in the bottom bar, 2.5), and this English manual was added. "
+         "Since v12, if you install the crossmatch table (optional, 2.4), you can look up "
+         "HIP, TYC, UCAC4, SAO, XZ and ZC catalog numbers without going online, "
+         "and you can specify the target by an IAU proper star name (such as Vega). "
+         "From v6 to v12, \"Check for updates\" then \"Update\" on the [Help] tab swaps in the new version (7.1)."],
     ], st, widths=[42 * mm, CONTENT_W - 42 * mm]))
     add(Spacer(1, 8 * mm))
     add(Paragraph(f"{VERSION}  |  {DATE}", ms.ParagraphStyle(
@@ -305,7 +305,7 @@ def build(out_path):
     ext(h1("Using the desktop app (zahyou.exe)", st, "2"))
     add(Paragraph("<b>Just download zahyou.exe and double-click it.</b> "
                   "No Python, no VS Code and no installer. "
-                  "It is a single file (about 13 MB).", st.body))
+                  "It is a single file (about 14 MB).", st.body))
 
     ext(h2("Download and start", st, "2.1"))
     ext(steps([
@@ -587,6 +587,9 @@ def build(out_path):
                   "It does not dazzle you during observing. Press it again to switch back.", st.body))
     add(Paragraph("This color scheme is kept for the next time you open the app. "
                   "You do not have to press it again after you arrive at your site.", st.small))
+    add(Paragraph("The drop-down just to its left switches the <b>language of the window</b> "
+                  "(日本語 / English; from v13). The text and the log change at once, and the app opens in the "
+                  "same language next time. The analysis results do not depend on the language.", st.small))
     ext(fig("app-dark.png", 150,
             "Figure 15  The dark color scheme. Even the inside of the figures turns dark.", st))
 
@@ -625,7 +628,7 @@ def build(out_path):
         ["OS", "Windows 11 (<b>x64</b>). Not checked on Windows 10"],
         ["Memory", "8 GB or more (16 GB recommended). zahyou alone uses about 0.5 GB while showing a "
          "24-megapixel image, so 8 GB should be enough (measurements in 3.1)"],
-        ["Disk", "zahyou.exe, about 13 MB, plus the index files "
+        ["Disk", "zahyou.exe, about 14 MB, plus the index files "
          "(1.2 GB for the basic set; 9.1 GB if you go down to 4′; see 3.3)"],
         ["Graphics", "<b>DirectX 12</b> (default). It draws with the GPU that the primary display is connected to "
          "(normally the integrated GPU on a laptop). If that cannot open, it switches automatically "
@@ -636,7 +639,7 @@ def build(out_path):
     ext(callout("Checked on two PCs", [
         "We confirmed that v7 runs smoothly on a <b>laptop (Core i7-1360P, 16 GB RAM, 1 TB SSD)</b>.",
         "All the numbers in this manual were measured on a <b>Core Ultra 7 265K (20 threads), Windows 11</b> "
-        "desktop PC (v8 to v12 were also checked on this PC. Unless noted otherwise, analysis times and memory "
+        "desktop PC (v8 to v13 were also checked on this PC. Unless noted otherwise, analysis times and memory "
         "were measured with a development exe of v7 (2026-10-16; the analysis itself is the same as v7). "
         "We checked drawing with both an NVIDIA GeForce RTX 3060 and the integrated Intel Graphics.) "
         "Switching of the drawing method (DirectX 12 - OpenGL - software rendering) "
@@ -692,7 +695,7 @@ def build(out_path):
                   "and all the index files from 4′ to 2000′ (253 files) were in place. "
                   "The exe column shows values measured with a development exe of v7 "
                   "(2026-10-16; the analysis itself is the same as v7); "
-                  "they have not been re-measured with the v8 to v12 exe.",
+                  "they have not been re-measured with the v8 to v13 exe.",
                   st.small))
     ext(table([
         ["Image", "exe (v7)"],
@@ -711,13 +714,12 @@ def build(out_path):
                   "and the metric differs from the table above). "
                   "v11 adds the time to run a median filter and detect stars again before solving "
                   "(about 0.03 s for 2 megapixels, about 0.3 s for 24 megapixels).", st.body))
-    # Startup time measured with the v12 exe on 2026-12-15 (--first-frame, 3 runs each); same as the README
-    add(Paragraph("Startup to the first draw was <b>0.41 to 0.42 seconds</b> (DirectX 12, 3 runs) and "
-                  "0.69 to 0.74 seconds (OpenGL, 3 runs; both with the v12 exe) "
+    # Startup time measured with the v13 exe on 2026-12-19 (--first-frame, 3 runs each); same as the README
+    add(Paragraph("Startup to the first draw was <b>0.38 to 0.42 seconds</b> (DirectX 12, 3 runs) and "
+                  "0.26 to 0.33 seconds (OpenGL, 3 runs; both with the v13 exe) "
                   "(v6 took about 4 seconds until the window appeared). "
-                  "It varies from day to day with the state of the PC (measured with the v11 exe "
-                  "on the same day it was about the same, and slower than the 0.32 to 0.35 s and "
-                  "0.20 to 0.23 s recorded at the time of v11). "
+                  "It varies from day to day with the state of the PC (the v12 record was 0.41 to 0.42 s and "
+                  "0.69 to 0.74 s). "
                   "Re-measuring the analysis time with the beta version showed no difference. "
                   "An image that cannot be solved is searched until the analysis time limit (default 300 s) "
                   "and then stops (the overrun was within 0.006 s). "
@@ -726,7 +728,7 @@ def build(out_path):
 
     add(KeepTogether(h2("Disk breakdown", st, "3.3") + table([
         ["What it is for", "Size", "When you need it"],
-        ["zahyou.exe", "about 13 MB", "Always"],
+        ["zahyou.exe", "about 14 MB", "Always"],
         ["Settings and memory", "a few KB", "Always"],
         ["Index files, basic set (11′ to 2000′)", "1.2 GB", "For offline analysis"],
         ["+ down to 4′ (5204 / 5203 / 5202)", "9.1 GB in total", "Long focal lengths, cropped frames"],
@@ -944,31 +946,31 @@ def build(out_path):
     add(Paragraph("Your settings (target, focal length, colors, API key) and the remembered coordinates "
                   "and pixel scales all carry over. <b>The index files can stay as they are</b>. "
                   "If you had set Method to \"Offline (WSL) only\" in v6, "
-                  "v12 reads it as \"Offline only\" "
+                  "v13 reads it as \"Offline only\" "
                   "(it is written to the settings file in the same form as v6, "
                   "so the method does not change even if you go back to v6). "
                   "The astrometry.net you installed in WSL for v6 is no longer used (how to remove it is in 7.2).",
                   st.body))
     # Both the v6 and the v7 update features download the latest zahyou.exe from GitHub and swap it in.
-    # The v6 exe is left as .bak, and v7 to v11 exes become .old and are deleted when v12 starts (zahyou-net cleanup_old_versions)
-    ext(callout("Updating from v6 to v11", [
-        "<b>\"Check for updates\" then \"Update\" on the [Help] tab of v6 to v11 all swap in v12</b> "
-        "(even from v6 to v10, you go straight to v12). Your settings, remembered coordinates and index files "
-        "can be used as they are. "
-        "The crossmatch table is optional (2.4).",
-        "The v7 to v11 exes stay as zahyou.exe.old only during the swap and are deleted when you start v12. "
+    # The v6 exe is left as .bak, and v7 to v12 exes become .old and are deleted when v13 starts (zahyou-net cleanup_old_versions)
+    ext(callout("Updating from v6 to v12", [
+        "<b>\"Check for updates\" then \"Update\" on the [Help] tab of v6 to v12 all swap in v13</b> "
+        "(even from v6 to v11, you go straight to v13). Your settings, remembered coordinates, index files "
+        "and crossmatch table can be used as they are. "
+        "The window starts in Japanese; switch it to English in the bottom bar (2.5).",
+        "The v7 to v12 exes stay as zahyou.exe.old only during the swap and are deleted when you start v13. "
         "The v6 exe stays as zahyou.exe.bak (about 102 MB). "
-        "v12 does not delete it, so you can delete it once v12 works.",
-        "<b>To go back to a previous version</b>: for v7 to v11, download zahyou.exe of that version from GitHub Releases and overwrite; "
+        "v13 does not delete it, so you can delete it once v13 works.",
+        "<b>To go back to a previous version</b>: for v7 to v12, download zahyou.exe of that version from GitHub Releases and overwrite; "
         "for v6, just rename zahyou.exe.bak back to zahyou.exe and put it in place. The settings can be used as they are. "
         "v6 does not use the value of the API key field, and saving settings in v6 erases it "
-        "(the next time you open v12 it returns to the default key).",
+        "(the next time you open v13 it returns to the default key).",
         "<b>For the beta version (v7.0.0-beta.N)</b>, \"Check for updates\" offers v7 "
         "(it only looks for the same major version). "
-        "After moving to v7, press \"Check for updates\" then \"Update\" again to get v12.",
+        "After moving to v7, press \"Check for updates\" then \"Update\" again to get v13.",
     ], st, kind="note"))
     add(Paragraph("You can tell which version you are running from the <b>window title</b> "
-                  "(\"zahyou v12 - ...\"; the v7 exe shows \"zahyou v7.0.0 - ...\").", st.body))
+                  "(\"zahyou v13 - ...\"; the v7 exe shows \"zahyou v7.0.0 - ...\").", st.body))
 
     ext(h2("Uninstalling (removing it)", st, "7.2"))
     add(Paragraph("zahyou is not installed, so <b>you only delete what you put there</b>. "
@@ -976,7 +978,7 @@ def build(out_path):
                   "that are safest to delete downwards.", st.body))
     ext(table([
         ["What to delete", "Where", "Size", "Notes"],
-        ["The program", "Where you put zahyou.exe", "13 MB", "Just delete it"],
+        ["The program", "Where you put zahyou.exe", "14 MB", "Just delete it"],
         ["Settings and memory", "%LOCALAPPDATA%\\zahyou<br/>"
          "(see below)", "a few KB",
          "Settings and remembered coordinates"],
@@ -1070,7 +1072,7 @@ def build(out_path):
     ext(bullets([
         "GitHub Releases (latest version): "
         "https://github.com/Akashi3060/zahyou/releases/latest<br/>"
-        "Attached: zahyou.exe (desktop app), the manual PDF, LICENSE.txt, "
+        "Attached: zahyou.exe (desktop app), this manual (zahyou-manual-v4-en.pdf) and the Japanese manual, LICENSE.txt, "
         "THIRD-PARTY-NOTICES.md (a list of the libraries inside the exe), "
         "and SHA256SUMS.txt (the SHA256 of the files above). "
         "The v12 Release also holds the crossmatch table gaia-dr4-g16.zgaia (about 2.1 GB) "

@@ -4000,7 +4000,7 @@ dependencies = [
 
 [[package]]
 name = "zahyou"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "eframe",
  "image",
@@ -4022,11 +4022,11 @@ dependencies = [
 
 [[package]]
 name = "zahyou-i18n"
-version = "12.0.0"
+version = "13.0.0"
 
 [[package]]
 name = "zahyou-image"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "flate2",
  "image",
@@ -4039,7 +4039,7 @@ dependencies = [
 
 [[package]]
 name = "zahyou-index"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bytemuck",
  "memmap2",
@@ -4053,7 +4053,7 @@ dependencies = [
 
 [[package]]
 name = "zahyou-net"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "fs4",
  "serde_json",
@@ -4065,7 +4065,7 @@ dependencies = [
 
 [[package]]
 name = "zahyou-plot"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "ab_glyph",
  "rayon",
@@ -4078,7 +4078,7 @@ dependencies = [
 
 [[package]]
 name = "zahyou-solver"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "rayon",
  "serde_json",
@@ -4091,7 +4091,7 @@ dependencies = [
 
 [[package]]
 name = "zahyou-wcs"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "serde_json",
  "zahyou-i18n",
