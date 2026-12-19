@@ -11,6 +11,7 @@
                               ノートブックの名前を変えても動く
     zahyou_engine.py          ノートブック版の解析エンジン(リポジトリ直下のもの)
     zahyou-manual-v4.pdf      導入・運用マニュアル(リポジトリ直下の「…マニュアルv4.pdf」。v4 は dev/make_manual.py の VERSION)
+    zahyou-manual-v4-en.pdf   英語版のマニュアル(v13 から。リポジトリ直下の同じ名前。dev/make_manual_en.py で作る。GUI だけを説明する)
     LICENSE.txt               LICENSE のコピー
     THIRD-PARTY-NOTICES.md    rs/THIRD-PARTY-NOTICES.md(Rust 版の exe の同梱物。exe に埋め込んだものと同じ)
     zahyou_native-*.whl       ノートブック版の拡張モジュール(rs/py)の wheel 4 つ(--wheels のフォルダーから。GitHub Actions の
@@ -27,7 +28,7 @@
               手順書 4 節の --remap-path-prefix を付けずにビルドすると、CARGO_HOME の下のパスのまま残る
     notices   exe に埋め込まれた同梱物の表示が rs/THIRD-PARTY-NOTICES.md と同じで、`gen_notices.py --check` で最新
               (cargo と rustc が要る。PATH に無ければ C:\\msys64\\ucrt64\\bin を足して探す)
-    manual    dev/make_manual.py を一時フォルダーで作り直したものが、リポジトリの PDF とバイト単位で同じ
+    manual    dev/make_manual.py と dev/make_manual_en.py を一時フォルダーで作り直したものが、リポジトリの PDF とバイト単位で同じ
               (make_manual.py は作成日時などを固定して作るので、同じ中身なら同じバイトになる)
     wheels    --wheels のフォルダーに、Cargo のバージョンの zahyou_native の wheel が Windows x86_64・Mac(universal2)・
               Linux x86_64・Linux aarch64 の 4 つそろっていて、それぞれの .dist-info/licenses/THIRD-PARTY-NOTICES.md が
@@ -134,6 +135,11 @@ def manual_version(make_manual: Path = DEV_DIR / "make_manual.py") -> str:
 
 def manual_repo_path(version: str) -> Path:
     return REPO_DIR / f"天体画像解析プログラム「zahyou」導入・運用マニュアル{version}.pdf"
+
+
+def manual_en_repo_path(version: str) -> Path:
+    """英語版のマニュアル(v13 から)"""
+    return REPO_DIR / f"zahyou-manual-{version}-en.pdf"
 
 
 # ------------------------------------------------------------ exe のバージョン情報 ---
@@ -392,19 +398,23 @@ def check_notices(exe: Path) -> list[str]:
 # ---------------------------------------------------------------- マニュアル ---
 
 def check_manual(version: str, work: Path) -> list[str]:
-    """make_manual.py で作り直して、リポジトリの PDF と同じバイトか"""
-    repo_pdf = manual_repo_path(version)
-    if not repo_pdf.exists():
-        return [f"{repo_pdf.name} がありません(python dev/make_manual.py で作る)"]
-    fresh = work / "manual.pdf"
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    r = subprocess.run([sys.executable, "-B", str(DEV_DIR / "make_manual.py"), str(fresh)], cwd=DEV_DIR, env=env,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if r.returncode != 0 or not fresh.exists():
-        return ["make_manual.py で作れません: " + " / ".join((r.stdout + r.stderr).strip().splitlines()[-3:])]
-    if fresh.read_bytes() != repo_pdf.read_bytes():
-        return [f"{repo_pdf.name} が今の make_manual.py で作ったものと違います(python dev/make_manual.py で作り直す)"]
-    return []
+    """make_manual.py・make_manual_en.py で作り直して、リポジトリの PDF と同じバイトか"""
+    errs = []
+    for script, repo_pdf in (("make_manual.py", manual_repo_path(version)),
+                             ("make_manual_en.py", manual_en_repo_path(version))):
+        if not repo_pdf.exists():
+            errs.append(f"{repo_pdf.name} がありません(python dev/{script} で作る)")
+            continue
+        work.mkdir(parents=True, exist_ok=True)
+        fresh = work / f"{Path(script).stem}.pdf"
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        r = subprocess.run([sys.executable, "-B", str(DEV_DIR / script), str(fresh)], cwd=DEV_DIR, env=env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode != 0 or not fresh.exists():
+            errs.append(f"{script} で作れません: " + " / ".join((r.stdout + r.stderr).strip().splitlines()[-3:]))
+        elif fresh.read_bytes() != repo_pdf.read_bytes():
+            errs.append(f"{repo_pdf.name} が今の {script} で作ったものと違います(python dev/{script} で作り直す)")
+    return errs
 
 
 # ---------------------------------------------------------------- ノートブック ---
@@ -481,6 +491,7 @@ def plan_assets(exe: Path, version: str, manual_ver: str, wheels: list[Path] | N
     p.files[notebook_asset_name(version)] = notebook_repo_path(version)
     p.files["zahyou_engine.py"] = REPO_DIR / "zahyou_engine.py"
     p.files[f"zahyou-manual-{manual_ver}.pdf"] = manual_repo_path(manual_ver)
+    p.files[f"zahyou-manual-{manual_ver}-en.pdf"] = manual_en_repo_path(manual_ver)
     p.files["LICENSE.txt"] = REPO_DIR / "LICENSE"
     p.files["THIRD-PARTY-NOTICES.md"] = RS_DIR / "THIRD-PARTY-NOTICES.md"
     for w in wheels or []:
