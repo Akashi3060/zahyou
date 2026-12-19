@@ -10,6 +10,7 @@
 //! JPEG は jpeg.rs(libjpeg-turbo と同じ計算)で復号する。対応していない形式(算術符号・12 bit など)だけ
 //! image クレート(zune-jpeg)に任せ、そのときは Pillow と最下位が ±1 ずれることがある。
 
+use zahyou_i18n::tr;
 use std::io::Cursor;
 
 use image::codecs::jpeg::JpegDecoder;
@@ -145,7 +146,7 @@ impl Pil {
 /// PNG の IHDR から Pillow のモードを決める。
 fn png_mode(b: &[u8]) -> Result<&'static str, String> {
     if b.len() < 29 || &b[12..16] != b"IHDR" {
-        return Err("PNG の IHDR を読めません".into());
+        return Err(tr("PNG の IHDR を読めません", "Cannot read the PNG IHDR").into());
     }
     let depth = b[24];
     let ct = b[25];
@@ -157,7 +158,7 @@ fn png_mode(b: &[u8]) -> Result<&'static str, String> {
         (3, _) => "P",
         (4, _) => "LA",
         (6, _) => "RGBA",
-        _ => return Err(format!("PNG のカラータイプ {ct} に対応していません")),
+        _ => return Err(zahyou_i18n::trf!("PNG のカラータイプ {ct} に対応していません", "PNG color type {ct} is not supported")),
     })
 }
 
@@ -188,7 +189,7 @@ fn from_dynamic(img: DynamicImage, mode: &str) -> Result<Pix, String> {
                 .flat_map(|p| [(p[0] >> 8) as u8, (p[1] >> 8) as u8, (p[2] >> 8) as u8])
                 .collect(),
         ),
-        other => return Err(format!("対応していない画素の型です: {:?}", other.color())),
+        other => return Err(zahyou_i18n::trf!("対応していない画素の型です: {:?}", "Unsupported pixel type: {:?}", other.color())),
     })
 }
 
@@ -237,7 +238,7 @@ fn load_jpeg(bytes: &[u8]) -> Result<(Pil, u8), String> {
             };
             return Ok((Pil { w: j.w, h: j.h, mode: mode.to_string(), pix }, orient));
         }
-        Err(e) if e.starts_with(jpeg::TRUNCATED) => return Err(e),
+        Err(e) if e.starts_with(jpeg::truncated()) => return Err(e),
         Err(_) => {}
     }
     let mut dec = JpegDecoder::new(Cursor::new(bytes)).map_err(err)?;
@@ -277,9 +278,9 @@ fn load_tiff(bytes: &[u8]) -> Result<(Pil, u8), String> {
     let ct = dec.colortype().map_err(err)?;
     let orient = dec.find_tag_unsigned::<u16>(Tag::Orientation).ok().flatten().unwrap_or(1).min(255) as u8;
     let colormap = if matches!(ct, TiffColor::Palette(_)) { dec.get_tag_u32_vec(Tag::ColorMap).ok() } else { None };
-    let n = w.checked_mul(h).ok_or("TIFF が大きすぎます")?;
+    let n = w.checked_mul(h).ok_or(tr("TIFF が大きすぎます", "TIFF is too large"))?;
     let res = dec.read_image().map_err(err)?;
-    let bad = || format!("対応していない TIFF です ({ct:?})");
+    let bad = || zahyou_i18n::trf!("対応していない TIFF です ({ct:?})", "Unsupported TIFF ({ct:?})");
     let (mode, pix): (String, Pix) = match (ct, res) {
         (TiffColor::Gray(1), DecodingResult::U8(v)) => {
             // 1 bit は行ごとにバイトへ詰めてある。Pillow の "1" は 0/255
@@ -324,9 +325,9 @@ fn load_tiff(bytes: &[u8]) -> Result<(Pil, u8), String> {
         }
         (TiffColor::Palette(8), DecodingResult::U8(v)) => {
             // Pillow はカラーマップ(16 bit)を 256 で割って 8 bit にする
-            let cm = colormap.ok_or("TIFF のカラーマップがありません")?;
+            let cm = colormap.ok_or(tr("TIFF のカラーマップがありません", "TIFF color map is missing"))?;
             if cm.len() < 3 * 256 {
-                return Err("TIFF のカラーマップが短すぎます".into());
+                return Err(tr("TIFF のカラーマップが短すぎます", "TIFF color map is too short").into());
             }
             let pal = |c: usize, i: u8| (cm[c * 256 + i as usize] / 256) as u8;
             ("P".into(), Pix::Rgb(v.iter().flat_map(|&i| [pal(0, i), pal(1, i), pal(2, i)]).collect()))
@@ -357,9 +358,9 @@ pub(crate) fn load_raster(bytes: &[u8]) -> Result<RasterImage, String> {
     } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
         load_tiff(bytes)?
     } else if bytes.starts_with(b"SIMPLE") {
-        return Err("FITS の中身です (PNG・JPEG・TIFF ではありません)".into());
+        return Err(tr("FITS の中身です (PNG・JPEG・TIFF ではありません)", "This is FITS data (not PNG, JPEG or TIFF)").into());
     } else {
-        return Err("PNG・JPEG・TIFF のどれでもありません".into());
+        return Err(tr("PNG・JPEG・TIFF のどれでもありません", "Not PNG, JPEG or TIFF").into());
     };
     let pil = pil.apply_orientation(orient);
     let mut notes = vec![format!("None ({}, {}) mode={}", pil.w, pil.h, pil.mode)];
@@ -371,7 +372,7 @@ pub(crate) fn load_raster(bytes: &[u8]) -> Result<RasterImage, String> {
         Pix::Int(v) => (vec![h, w], Typed::I32(v)),
         Pix::Float(v) => (vec![h, w], Typed::F32(v)),
         Pix::Rgb(v) => {
-            notes.push("カラー 3 面を輝度に合成".to_string());
+            notes.push(tr("カラー 3 面を輝度に合成", "Combined the 3 color planes into luminance").to_string());
             (vec![h, w, 3], Typed::U8(v))
         }
     };

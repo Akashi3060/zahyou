@@ -10,6 +10,7 @@ use std::path::Path;
 
 use crate::fits::{read_hdus, BlockSource, FitsValue, Hdu, Header, ReadError};
 use crate::pyfmt::{commas, float_repr, str_repr};
+use zahyou_i18n::{tr, trf};
 
 /// 全天のインデックスを表す HEALPIX の値。
 pub const ALLSKY_HEALPIX: i32 = -1;
@@ -118,7 +119,7 @@ impl LayoutError {
     /// 画面に出す文。
     pub fn message(&self) -> String {
         match self {
-            LayoutError::Io(e) => format!("読めません({e})"),
+            LayoutError::Io(e) => trf!("読めません({e})", "Cannot read ({e})"),
             LayoutError::Bad(s) => s.clone(),
         }
     }
@@ -128,12 +129,20 @@ fn bad<T>(s: String) -> Result<T, LayoutError> {
     Err(LayoutError::Bad(s))
 }
 
+fn bad_name_text() -> String {
+    tr(
+        "ファイル名が index-NNNN.fits / index-NNNN-TT.fits の形ではありません",
+        "The file name is not of the form index-NNNN.fits / index-NNNN-TT.fits",
+    )
+    .to_string()
+}
+
 /// ファイルを開いてヘッダーを検査する。name は名前の検査に使うファイル名(None ならパスの名前)。
 pub fn read_layout(path: &Path, name: Option<&str>) -> Result<Layout, LayoutError> {
     let fname = name_for_check(path, name);
     // 名前の検査はファイルを開く前(Python 版と同じ順)
     if match_index_name(&fname).is_none() {
-        return bad("ファイル名が index-NNNN.fits / index-NNNN-TT.fits の形ではありません".to_string());
+        return bad(bad_name_text());
     }
     let mut f = File::open(path).map_err(LayoutError::Io)?;
     let size = f.metadata().map_err(LayoutError::Io)?.len();
@@ -152,7 +161,7 @@ pub(crate) fn name_for_check(path: &Path, name: Option<&str>) -> String {
 /// ブロックの読み出し元(ファイルか mmap したバイト列)からヘッダーを検査する。
 pub(crate) fn layout_from_source<S: BlockSource>(src: &mut S, size: u64, fname: &str) -> Result<Layout, LayoutError> {
     let Some((g_id, g_tile)) = match_index_name(fname) else {
-        return bad("ファイル名が index-NNNN.fits / index-NNNN-TT.fits の形ではありません".to_string());
+        return bad(bad_name_text());
     };
     let (hdus, end, size) = match read_hdus(src, size) {
         Ok(v) => v,
@@ -161,14 +170,16 @@ pub(crate) fn layout_from_source<S: BlockSource>(src: &mut S, size: u64, fname: 
     };
     if end != size {
         if size < end {
-            return bad(format!(
+            return bad(trf!(
                 "ファイルが途中で切れています(大きさ {} バイト、ヘッダーから計算した長さ {} バイト。ダウンロードし直してください)",
+                "The file is truncated (size {} bytes, length calculated from the header {} bytes. Please download it again)",
                 commas(size as i128),
                 commas(end as i128)
             ));
         }
-        return bad(format!(
+        return bad(trf!(
             "大きさがヘッダーから計算した長さと合いません({} バイト、計算 {} バイト)",
+            "The size does not match the length calculated from the header ({} bytes, calculated {} bytes)",
             commas(size as i128),
             commas(end as i128)
         ));
@@ -177,20 +188,24 @@ pub(crate) fn layout_from_source<S: BlockSource>(src: &mut S, size: u64, fname: 
     let h0 = &hdus[0].header;
     for key in ["INDEXID", "HEALPIX", "HPNSIDE", "DIMQUADS", "NQUADS", "NSTARS", "SCALE_L", "SCALE_U"] {
         if !h0.contains(key) {
-            return bad(format!("インデックスファイルのヘッダーに {key} がありません"));
+            return bad(trf!(
+                "インデックスファイルのヘッダーに {key} がありません",
+                "The index file header has no {key}"
+            ));
         }
     }
     for (i, h) in hdus.iter().enumerate() {
         // 値の空のカードは Python 版では None = 無いのと同じ
         let e = h.header.get("ENDIAN").filter(|v| **v != FitsValue::Null);
         if i == 0 && e.is_none() {
-            return bad("インデックスファイルのヘッダーに ENDIAN がありません".to_string());
+            return bad(tr("インデックスファイルのヘッダーに ENDIAN がありません", "The index file header has no ENDIAN").to_string());
         }
         if let Some(v) = e
             && h.header.str("ENDIAN") != Some(INDEX_ENDIAN)
         {
-            return bad(format!(
+            return bad(trf!(
                 "ENDIAN = {} のインデックスファイルは読めません(読めるのは {} だけ)",
+                "Index files with ENDIAN = {} cannot be read (only {} is supported)",
                 v.py_repr(),
                 str_repr(INDEX_ENDIAN)
             ));
@@ -208,40 +223,54 @@ pub(crate) fn layout_from_source<S: BlockSource>(src: &mut S, size: u64, fname: 
         h0.get("SCALE_U").and_then(|v| v.py_float()),
     ) {
         (Some(a), Some(b)) => (a, b),
-        _ => return bad("SCALE_L / SCALE_U が数ではありません".to_string()),
+        _ => return bad(tr("SCALE_L / SCALE_U が数ではありません", "SCALE_L / SCALE_U is not a number").to_string()),
     };
     let name_id: i128 = g_id.parse().unwrap_or(-1);
     if indexid != name_id {
-        return bad(format!("名前と中身の系列が違います(名前 {g_id}、INDEXID = {indexid})"));
+        return bad(trf!(
+            "名前と中身の系列が違います(名前 {g_id}、INDEXID = {indexid})",
+            "The series in the name and the contents differ (name {g_id}, INDEXID = {indexid})"
+        ));
     }
     match g_tile {
         None => {
             if healpix != -1 {
-                return bad(format!("全天の名前なのにタイルのインデックスファイルです(HEALPIX = {healpix})"));
+                return bad(trf!(
+                    "全天の名前なのにタイルのインデックスファイルです(HEALPIX = {healpix})",
+                    "The name is for an all-sky file but this is a tile index file (HEALPIX = {healpix})"
+                ));
             }
         }
         Some(t) => {
             let name_tile: i128 = t.parse().unwrap_or(-1);
             if healpix != name_tile {
-                return bad(format!("名前と中身のタイル番号が違います(名前 {t}、HEALPIX = {healpix})"));
+                return bad(trf!(
+                    "名前と中身のタイル番号が違います(名前 {t}、HEALPIX = {healpix})",
+                    "The tile numbers in the name and the contents differ (name {t}, HEALPIX = {healpix})"
+                ));
             }
             let npix = hpnside.checked_mul(hpnside).and_then(|v| v.checked_mul(12));
             if hpnside < 1 || npix.is_some_and(|n| healpix >= n) {
-                return bad(format!(
-                    "タイル番号が HEALPix の範囲の外です(HEALPIX = {healpix}、HPNSIDE = {hpnside})"
+                return bad(trf!(
+                    "タイル番号が HEALPix の範囲の外です(HEALPIX = {healpix}、HPNSIDE = {hpnside})",
+                    "The tile number is outside the HEALPix range (HEALPIX = {healpix}, HPNSIDE = {hpnside})"
                 ));
             }
         }
     }
     if dq != 3 && dq != 4 {
-        return bad(format!("DIMQUADS = {dq} は扱えません(3 か 4)"));
+        return bad(trf!("DIMQUADS = {dq} は扱えません(3 か 4)", "DIMQUADS = {dq} is not supported (3 or 4)"));
     }
     if nq < 1 || ns < dq {
-        return bad(format!("quad か星がありません(NQUADS = {nq}、NSTARS = {ns})"));
+        return bad(trf!(
+            "quad か星がありません(NQUADS = {nq}、NSTARS = {ns})",
+            "There are no quads or stars (NQUADS = {nq}, NSTARS = {ns})"
+        ));
     }
     if !(0.0 < sl && sl < su && su < std::f64::consts::PI) {
-        return bad(format!(
+        return bad(trf!(
             "quad の大きさの範囲がおかしい(SCALE_L = {}、SCALE_U = {})",
+            "The quad size range is invalid (SCALE_L = {}, SCALE_U = {})",
             float_repr(sl),
             float_repr(su)
         ));
@@ -257,14 +286,15 @@ pub(crate) fn layout_from_source<S: BlockSource>(src: &mut S, size: u64, fname: 
     let table = |t: &str| -> Result<&Hdu, LayoutError> {
         match tables.get(t) {
             Some(h) => Ok(*h),
-            None => bad(format!("表 {t} がありません")),
+            None => bad(trf!("表 {t} がありません", "Table {t} is missing")),
         }
     };
     let need_bytes = |t: &str, nbytes: i128| -> Result<u64, LayoutError> {
         let h = table(t)?;
         if h.size as i128 != nbytes {
-            return bad(format!(
+            return bad(trf!(
                 "表 {t} の大きさが合いません({} バイト、期待 {} バイト)",
+                "The size of table {t} does not match ({} bytes, expected {} bytes)",
                 commas(h.size as i128),
                 commas(nbytes)
             ));
@@ -281,25 +311,40 @@ pub(crate) fn layout_from_source<S: BlockSource>(src: &mut S, size: u64, fname: 
     for (tname, ndim, ndata) in [("codes", 2 * (dq - 2), nq), ("stars", 3, ns)] {
         let kh = &table(&format!("kdtree_header_{tname}"))?.header;
         if kh.str("KDT_NAME") != Some(tname) {
-            return bad(format!("kdtree_header_{tname} の KDT_NAME が {} です", kh.repr("KDT_NAME")));
+            return bad(trf!(
+                "kdtree_header_{tname} の KDT_NAME が {} です",
+                "KDT_NAME of kdtree_header_{tname} is {}",
+                kh.repr("KDT_NAME")
+            ));
         }
         let d = kh.int("KDT_NDIM", None).map_err(LayoutError::Bad)?;
         let n = kh.int("KDT_NDAT", None).map_err(LayoutError::Bad)?;
         let nn = kh.int("KDT_NNOD", None).map_err(LayoutError::Bad)?;
         if d != ndim || n != ndata {
-            return bad(format!("{tname} の木の次元か点の数が合いません(KDT_NDIM = {d}、KDT_NDAT = {n})"));
+            return bad(trf!(
+                "{tname} の木の次元か点の数が合いません(KDT_NDIM = {d}、KDT_NDAT = {n})",
+                "The dimension or the number of points of the {tname} tree does not match (KDT_NDIM = {d}, KDT_NDAT = {n})"
+            ));
         }
         if nn < 1 || ((nn + 1) & nn) != 0 {
-            return bad(format!("{tname} の木の節点の数 {nn} が 2^L − 1 ではありません"));
+            return bad(trf!(
+                "{tname} の木の節点の数 {nn} が 2^L − 1 ではありません",
+                "The number of nodes {nn} of the {tname} tree is not 2^L − 1"
+            ));
         }
         if kh.str("KDT_EXT") != Some("double") {
-            return bad(format!("{tname} の木の KDT_EXT = {} は扱えません", kh.repr("KDT_EXT")));
+            return bad(trf!(
+                "{tname} の木の KDT_EXT = {} は扱えません",
+                "KDT_EXT = {} of the {tname} tree is not supported",
+                kh.repr("KDT_EXT")
+            ));
         }
         let (ti, td) = match (KdType::parse(kh.str("KDT_INT")), KdType::parse(kh.str("KDT_DATA"))) {
             (Some(a), Some(b)) => (a, b),
             _ => {
-                return bad(format!(
+                return bad(trf!(
                     "{tname} の木の整数の型 {} / {} は扱えません",
+                    "The integer types {} / {} of the {tname} tree are not supported",
                     kh.repr("KDT_INT"),
                     kh.repr("KDT_DATA")
                 ));
@@ -326,13 +371,16 @@ pub(crate) fn layout_from_source<S: BlockSource>(src: &mut S, size: u64, fname: 
             kh.clone(),
         ));
     }
-    let (stars, stars_hdr) = trees.pop().ok_or_else(|| LayoutError::Bad("表 stars がありません".into()))?;
-    let (codes, _) = trees.pop().ok_or_else(|| LayoutError::Bad("表 codes がありません".into()))?;
+    let (stars, stars_hdr) =
+        trees.pop().ok_or_else(|| LayoutError::Bad(tr("表 stars がありません", "Table stars is missing").into()))?;
+    let (codes, _) =
+        trees.pop().ok_or_else(|| LayoutError::Bad(tr("表 codes がありません", "Table codes is missing").into()))?;
 
     // ---- ここから Python 版に無い検査(番号を u32 で持つため)----
     if nq > u32::MAX as i128 || ns > u32::MAX as i128 {
-        return bad(format!(
+        return bad(trf!(
             "quad か星が多すぎます(NQUADS = {nq}、NSTARS = {ns}。扱えるのは {} 個まで)",
+            "Too many quads or stars (NQUADS = {nq}, NSTARS = {ns}. At most {} are supported)",
             commas(u32::MAX as i128)
         ));
     }
@@ -392,10 +440,15 @@ fn find_mag(tables: &HashMap<String, &Hdu>, ns: i128) -> Option<MagLayout> {
 pub fn summary(lay: &Layout) -> String {
     let lo = lay.scale_l.to_degrees() * 60.0;
     let hi = lay.scale_u.to_degrees() * 60.0;
-    let place = if lay.healpix < 0 { "全天".to_string() } else { format!("タイル {}", lay.healpix) };
-    let kind = if lay.dimquads == 3 { "三角形" } else { "4 星" };
-    format!(
+    let place = if lay.healpix < 0 {
+        tr("全天", "all-sky").to_string()
+    } else {
+        trf!("タイル {}", "tile {}", lay.healpix)
+    };
+    let kind = if lay.dimquads == 3 { tr("三角形", "triangle") } else { tr("4 星", "4-star") };
+    trf!(
         "{place}、{kind}の quad {} 個・星 {} 個、quad の大きさ {lo:.1}′〜{hi:.1}′",
+        "{place}, {} {kind} quads, {} stars, quad size {lo:.1}′–{hi:.1}′",
         commas(lay.nquads as i128),
         commas(lay.nstars as i128)
     )

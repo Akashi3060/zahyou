@@ -40,10 +40,15 @@ pub fn poly_terms(order: usize, min_deg: usize) -> Vec<(usize, usize)> {
 fn tidy(c: Vec<f64>, n: usize, min_deg: usize, what: &str) -> Result<Vec<f64>, String> {
     let m = n + 1;
     if c.len() != m * m {
-        return Err(format!("SIP の係数 {what} の数が (次数+1)² = {} でない({} 個)", m * m, c.len()));
+        return Err(zahyou_i18n::trf!(
+            "SIP の係数 {what} の数が (次数+1)² = {} でない({} 個)",
+            "The number of SIP coefficients {what} is not (order+1)² = {} ({} given)",
+            m * m,
+            c.len()
+        ));
     }
     if !c.iter().all(|x| x.is_finite()) {
-        return Err(format!("SIP の係数 {what} に有限でない値がある"));
+        return Err(zahyou_i18n::trf!("SIP の係数 {what} に有限でない値がある", "SIP coefficients {what} contain a non-finite value"));
     }
     let mut c = c;
     for p in 0..m {
@@ -61,7 +66,7 @@ impl Sip {
     /// 次数は 2〜[`MAX_SIP_ORDER`](1 次以下は項が無い = SIP なし。呼ぶ側で SIP を付けないこと)。
     pub fn new(order: usize, a: Vec<f64>, b: Vec<f64>) -> Result<Sip, String> {
         if !(2..=MAX_SIP_ORDER).contains(&order) {
-            return Err(format!("SIP の次数 {order} は扱えない(2〜{MAX_SIP_ORDER})"));
+            return Err(zahyou_i18n::trf!("SIP の次数 {order} は扱えない(2〜{MAX_SIP_ORDER})", "SIP order {order} is not supported (2 to {MAX_SIP_ORDER})"));
         }
         Ok(Sip {
             order,
@@ -76,7 +81,10 @@ impl Sip {
     /// 逆変換 AP, BP を付ける(0 ≤ p+q ≤ ap_order)。
     pub fn with_inverse(mut self, ap_order: usize, ap: Vec<f64>, bp: Vec<f64>) -> Result<Sip, String> {
         if ap_order > MAX_SIP_ORDER {
-            return Err(format!("SIP の逆変換の次数 {ap_order} は扱えない(0〜{MAX_SIP_ORDER})"));
+            return Err(zahyou_i18n::trf!(
+                "SIP の逆変換の次数 {ap_order} は扱えない(0〜{MAX_SIP_ORDER})",
+                "SIP inverse order {ap_order} is not supported (0 to {MAX_SIP_ORDER})"
+            ));
         }
         self.ap = tidy(ap, ap_order, 0, "AP")?;
         self.bp = tidy(bp, ap_order, 0, "BP")?;

@@ -294,12 +294,12 @@ impl BenchApp {
                 self.loader = None;
             }
             Ok(Err(e)) => {
-                self.error = Some(format!("画像を読めません: {e}"));
+                self.error = Some(zahyou_i18n::trf!("画像を読めません: {e}", "Cannot read the image: {e}"));
                 self.loader = None;
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
-                self.error = Some("読み込みのスレッドが止まりました".into());
+                self.error = Some(zahyou_i18n::tr("読み込みのスレッドが止まりました", "The loading thread stopped").into());
                 self.loader = None;
             }
         }
@@ -352,7 +352,7 @@ impl BenchApp {
                 if let Some(fig) = self.fig.as_mut() {
                     let _ = fig.show(ui, th);
                 } else {
-                    ui.label(egui::RichText::new(format!("描画方式のベンチマーク: {label}")).color(th.muted));
+                    ui.label(egui::RichText::new(zahyou_i18n::trf!("描画方式のベンチマーク: {label}", "Rendering backend benchmark: {label}")).color(th.muted));
                 }
             });
     }
@@ -439,7 +439,7 @@ impl eframe::App for BenchApp {
             return;
         }
         if self.started.elapsed() > Duration::from_secs(TIMEOUT_S) {
-            self.error = Some(format!("{TIMEOUT_S} 秒で打ち切りました"));
+            self.error = Some(zahyou_i18n::trf!("{TIMEOUT_S} 秒で打ち切りました", "Stopped after {TIMEOUT_S} s"));
         }
         self.poll_loader();
         if self.error.is_some() {
@@ -472,7 +472,7 @@ fn write_report(out: Option<&Path>, v: &Value) {
     if let Some(p) = out
         && let Err(e) = std::fs::write(p, format!("{text}\n"))
     {
-        eprintln!("{} に書けません: {e}", p.display());
+        eprintln!("{}", zahyou_i18n::trf!("{} に書けません: {e}", "Cannot write to {}: {e}", p.display()));
     }
 }
 
@@ -498,7 +498,7 @@ pub fn run(args: &[String]) -> i32 {
         .filter(|[w, h]| w.is_finite() && h.is_finite() && *w >= 200.0 && *h >= 200.0)
         .unwrap_or([1180.0, 780.0]);
     let viewport = egui::ViewportBuilder::default()
-        .with_title(format!("zahyou {APP_VER} — 描画方式のベンチマーク"))
+        .with_title(zahyou_i18n::trf!("zahyou {APP_VER} — 描画方式のベンチマーク", "zahyou {APP_VER} — Rendering backend benchmark"))
         .with_inner_size(size)
         .with_app_id("zahyou-bench-ui")
         .with_icon(Arc::new(egui::IconData::default()));

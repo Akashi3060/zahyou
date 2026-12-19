@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
+use zahyou_i18n::{tr, trf};
 use zahyou_wcs::{angle_between, normalize, Vec3, ARCSEC_PER_RAD};
 
 use crate::file::IndexFile;
@@ -32,13 +33,13 @@ impl Catalog {
         let index_dir = dir.as_ref().to_path_buf();
         let mut cat = Catalog { index_dir: index_dir.clone(), files: Vec::new(), problems: Vec::new(), series: BTreeMap::new() };
         if !index_dir.is_dir() {
-            cat.problems.push((index_dir, "フォルダーがありません".to_string()));
+            cat.problems.push((index_dir, tr("フォルダーがありません", "The folder does not exist").to_string()));
             return cat;
         }
         let rd = match fs::read_dir(&index_dir) {
             Ok(rd) => rd,
             Err(e) => {
-                cat.problems.push((index_dir, format!("読めません({e})")));
+                cat.problems.push((index_dir, trf!("読めません({e})", "Cannot read ({e})")));
                 return cat;
             }
         };
@@ -69,7 +70,13 @@ impl Catalog {
                     let key = (f.indexid, f.healpix);
                     if let Some(first) = seen.get(&key) {
                         let base = first.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                        cat.problems.push((p, format!("同じインデックスファイルが 2 つあります({base} と同じ中身)")));
+                        cat.problems.push((
+                            p,
+                            trf!(
+                                "同じインデックスファイルが 2 つあります({base} と同じ中身)",
+                                "Duplicate index file (same contents as {base})"
+                            ),
+                        ));
                         continue;
                     }
                     seen.insert(key, p);
@@ -106,7 +113,11 @@ impl Catalog {
                 } else {
                     cat.problems.push((
                         f.path.clone(),
-                        "同じ系列のほかのファイルとヘッダーの値(DIMQUADS・SCALE・HPNSIDE)が違います".to_string(),
+                        tr(
+                            "同じ系列のほかのファイルとヘッダーの値(DIMQUADS・SCALE・HPNSIDE)が違います",
+                            "Header values (DIMQUADS, SCALE, HPNSIDE) differ from the other files in the same series",
+                        )
+                        .to_string(),
                     ));
                 }
             }
@@ -156,8 +167,9 @@ impl Catalog {
         if !(s_lo > 0.0 && s_hi >= s_lo && w > 0.0 && h > 0.0) {
             // 数の書き方は Python 版に合わせる(整数ならそのまま、そうでなければ repr)
             let num = |v: f64| if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e15 { format!("{}", v as i64) } else { float_repr(v) };
-            return Err(format!(
+            return Err(trf!(
                 "スケール {}〜{}″/px・大きさ {}×{} がおかしい",
+                "Invalid scale {}–{}″/px and size {}×{}",
                 float_repr(scale_lo),
                 float_repr(scale_hi),
                 num(width),

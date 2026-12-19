@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use zahyou_i18n::{tr, trf};
 
 /// スケールごとの画角(astrometry.net の付番規則。末尾 2 桁が画角 [分角])。(スケール, 下限′, 上限′)。並びは Python 版の辞書と同じ。
 pub const SCALE_FOV: &[(u32, f64, f64)] = &[
@@ -239,7 +240,7 @@ fn read_header(f: &mut File) -> Result<(HashMap<String, String>, u64), String> {
     let mut used = 0u64;
     loop {
         if read_full(f, &mut block)? < BLOCK {
-            return Err("ヘッダーの途中でファイルが終わっています".into());
+            return Err(tr("ヘッダーの途中でファイルが終わっています", "The file ends in the middle of the header").into());
         }
         used += BLOCK as u64;
         for card in block.chunks(80) {
@@ -276,7 +277,7 @@ fn int_card(h: &HashMap<String, String>, key: &str, default: i64, or_default: bo
         Some(v) => v
             .trim()
             .parse::<i64>()
-            .map_err(|_| format!("{key} の値を整数として読めません ('{v}')")),
+            .map_err(|_| trf!("{key} の値を整数として読めません ('{v}')", "Cannot read the value of {key} as an integer ('{v}')")),
     }
 }
 
@@ -287,13 +288,13 @@ fn data_bytes(h: &HashMap<String, String>) -> Result<u64, String> {
         return Ok(0);
     }
     if !(0..=999).contains(&naxis) {
-        return Err(format!("NAXIS がおかしい ({naxis})"));
+        return Err(trf!("NAXIS がおかしい ({naxis})", "NAXIS is invalid ({naxis})"));
     }
     let mut n: i128 = 1;
     for i in 1..=naxis {
         n *= int_card(h, &format!("NAXIS{i}"), 0, true)? as i128;
         if n.abs() > 1 << 62 {
-            return Err("データの長さが大きすぎます".into());
+            return Err(tr("データの長さが大きすぎます", "The data length is too large").into());
         }
     }
     n += int_card(h, "PCOUNT", 0, true)? as i128;
@@ -301,7 +302,7 @@ fn data_bytes(h: &HashMap<String, String>) -> Result<u64, String> {
     let bitpix = int_card(h, "BITPIX", 8, false)? as i128;
     let bytes = bitpix.abs() / 8 * n;
     if !(0..=(1i128 << 62)).contains(&bytes) {
-        return Err(format!("データの長さがおかしい ({bytes})"));
+        return Err(trf!("データの長さがおかしい ({bytes})", "The data length is invalid ({bytes})"));
     }
     Ok(bytes as u64)
 }
@@ -314,7 +315,7 @@ fn padded(n: u64) -> u64 {
 fn check_layout(path: &Path) -> Result<(), String> {
     let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let Some((scale, tile)) = parse_index_name(&name) else {
-        return Err("インデックスファイルの名前ではありません".into());
+        return Err(tr("インデックスファイルの名前ではありません", "Not an index file name").into());
     };
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     let mut f = File::open(path).map_err(|e| e.to_string())?;
@@ -327,24 +328,35 @@ fn check_layout(path: &Path) -> Result<(), String> {
         pos += used + padded(data_bytes(&h)?);
     }
     if pos != size {
-        return Err(format!(
+        return Err(trf!(
             "大きさが合いません (ヘッダーから {} バイト、実物 {} バイト。途中で切れたファイルです)",
+            "Size mismatch ({} bytes from the header, {} bytes actual. The file is truncated)",
             group_thousands(&pos.to_string()),
             group_thousands(&size.to_string())
         ));
     }
     let endian = prim.get("ENDIAN").map(|s| s.as_str());
     if endian != Some(ENDIAN) {
-        return Err(format!("エンディアンが違います ({})", endian.unwrap_or("None")));
+        return Err(trf!("エンディアンが違います ({})", "Endianness mismatch ({})", endian.unwrap_or("None")));
     }
-    let indexid = int_card(&prim, "INDEXID", -1, false).map_err(|e| format!("ヘッダーの値を読めません ({e})"))?;
+    let indexid = int_card(&prim, "INDEXID", -1, false)
+        .map_err(|e| trf!("ヘッダーの値を読めません ({e})", "Cannot read a header value ({e})"))?;
     if indexid != scale as i64 {
-        return Err(format!("INDEXID が名前と違います ({})", prim.get("INDEXID").map(|s| s.as_str()).unwrap_or("None")));
+        return Err(trf!(
+            "INDEXID が名前と違います ({})",
+            "INDEXID does not match the file name ({})",
+            prim.get("INDEXID").map(|s| s.as_str()).unwrap_or("None")
+        ));
     }
     if let Some(t) = tile {
-        let hp = int_card(&prim, "HEALPIX", -1, false).map_err(|e| format!("ヘッダーの値を読めません ({e})"))?;
+        let hp = int_card(&prim, "HEALPIX", -1, false)
+            .map_err(|e| trf!("ヘッダーの値を読めません ({e})", "Cannot read a header value ({e})"))?;
         if hp != t as i64 {
-            return Err(format!("HEALPIX がタイル番号と違います ({})", prim.get("HEALPIX").map(|s| s.as_str()).unwrap_or("None")));
+            return Err(trf!(
+                "HEALPIX がタイル番号と違います ({})",
+                "HEALPIX does not match the tile number ({})",
+                prim.get("HEALPIX").map(|s| s.as_str()).unwrap_or("None")
+            ));
         }
     }
     Ok(())
@@ -561,7 +573,7 @@ pub fn fetch_index_with(
 ) -> FetchResult {
     let mut res = FetchResult::default();
     if let Err(e) = std::fs::create_dir_all(dest_dir) {
-        log(&format!("  {} を作れません ({e})", dest_dir.display()));
+        log(&trf!("  {} を作れません ({e})", "  Cannot create {} ({e})", dest_dir.display()));
         res.failed = names.to_vec();
         return res;
     }
@@ -570,17 +582,17 @@ pub fn fetch_index_with(
         match (parse_index_name(n), opts.url(n)) {
             (Some((s, _)), Some(url)) => jobs.push((n.clone(), url, s)),
             _ => {
-                log(&format!("    {n}: インデックスファイルの名前ではありません"));
+                log(&trf!("    {n}: インデックスファイルの名前ではありません", "    {n}: not an index file name"));
                 res.failed.push(n.clone());
             }
         }
     }
 
-    log("  必要な容量を調べています...");
+    log(tr("  必要な容量を調べています...", "  Checking the required disk space..."));
     let url_pairs: Vec<(String, String)> = jobs.iter().map(|j| (j.0.clone(), j.1.clone())).collect();
     let sizes: HashMap<String, Option<u64>> = remote_sizes_urls(&url_pairs, opts.head_workers, stop).into_iter().collect();
     if stop() {
-        log("  中止しました。");
+        log(tr("  中止しました。", "  Stopped."));
         res.cancelled = true;
         return res;
     }
@@ -623,20 +635,27 @@ pub fn fetch_index_with(
     res.total_bytes = total;
 
     if todo.is_empty() {
-        log(&format!("  すべてダウンロード済みです ({} ファイル)。", res.already));
+        log(&trf!("  すべてダウンロード済みです ({} ファイル)。", "  Everything is already downloaded ({} files).", res.already));
         res.ok = res.failed.is_empty();
         return res;
     }
-    let mut msg = format!("  {} ファイル / {} を {} へダウンロードします。", todo.len(), human(total as f64), dest_dir.display());
+    let mut msg = trf!(
+        "  {} ファイル / {} を {} へダウンロードします。",
+        "  Downloading {} files / {} to {}.",
+        todo.len(),
+        human(total as f64),
+        dest_dir.display()
+    );
     if res.already > 0 {
-        msg += &format!("  (既にある {} ファイルは飛ばします)", res.already);
+        msg += &trf!("  (既にある {} ファイルは飛ばします)", "  (skipping {} files that already exist)", res.already);
     }
     log(&msg);
     if let Ok(free) = fs4::available_space(dest_dir)
         && (free as f64) < total as f64 * 1.05 + (64u64 << 20) as f64
     {
-        log(&format!(
+        log(&trf!(
             "  空き容量が足りません (要 {} / 空き {})。置き場所を変えるか、ディスクを空けてください。",
+            "  Not enough free space (need {} / free {}). Change the folder or free up disk space.",
             human(total as f64),
             human(free as f64)
         ));
@@ -653,7 +672,7 @@ pub fn fetch_index_with(
     let n_todo = todo.len();
     for (i, (name, url, want)) in todo.into_iter().enumerate() {
         if stop() {
-            log("  中止しました。");
+            log(tr("  中止しました。", "  Stopped."));
             res.cancelled = true;
             return res;
         }
@@ -666,13 +685,13 @@ pub fn fetch_index_with(
             }
             Ok(false) => res.failed.push(name),
             Err(_) => {
-                log("  中止しました。");
+                log(tr("  中止しました。", "  Stopped."));
                 res.cancelled = true;
                 return res;
             }
         }
     }
-    log(&format!("  完了: {}/{} ファイル", res.done, n_todo));
+    log(&trf!("  完了: {}/{} ファイル", "  Done: {}/{} files", res.done, n_todo));
     res.ok = res.done == n_todo && res.failed.is_empty();
     res
 }
@@ -702,7 +721,7 @@ fn download_one(
         None => match http::head_size(head_agent, url) {
             Ok(t) => t,
             Err(e) => {
-                log(&format!("    {name}: 大きさを取れません ({e})"));
+                log(&trf!("    {name}: 大きさを取れません ({e})", "    {name}: cannot get the size ({e})"));
                 return Ok(false);
             }
         },
@@ -713,9 +732,12 @@ fn download_one(
             match check_index_file(path, opts.validate) {
                 Ok(()) => return Ok(true),
                 Err(why) => {
-                    log(&format!("    {name}: 中身がおかしいのでダウンロードし直します ({why})"));
+                    log(&trf!(
+                        "    {name}: 中身がおかしいのでダウンロードし直します ({why})",
+                        "    {name}: the contents are invalid, so it will be downloaded again ({why})"
+                    ));
                     if let Err(e) = std::fs::remove_file(path) {
-                        log(&format!("    {name}: 消せません ({e})"));
+                        log(&trf!("    {name}: 消せません ({e})", "    {name}: cannot delete ({e})"));
                         return Ok(false);
                     }
                 }
@@ -724,7 +746,10 @@ fn download_one(
             // v6 が残した途中のファイル → 続きから
             let r = if part.exists() { std::fs::remove_file(path) } else { std::fs::rename(path, &part) };
             if let Err(e) = r {
-                log(&format!("    {name}: 続きからダウンロードする準備ができません ({e})"));
+                log(&trf!(
+                    "    {name}: 続きからダウンロードする準備ができません ({e})",
+                    "    {name}: cannot prepare to resume the download ({e})"
+                ));
                 return Ok(false);
             }
         }
@@ -746,15 +771,19 @@ fn download_one(
 fn finish(part: &Path, path: &Path, opts: &FetchOptions, log: &dyn Fn(&str)) -> bool {
     let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if let Err(e) = std::fs::rename(part, path) {
-        log(&format!(
-            "    {name}: 名前を付け替えられません ({e})。解析で使っている最中なら、終わってからもう一度押してください。"
+        log(&trf!(
+            "    {name}: 名前を付け替えられません ({e})。解析で使っている最中なら、終わってからもう一度押してください。",
+            "    {name}: cannot rename the file ({e}). If it is in use by an analysis, press the button again after it finishes."
         ));
         return false;
     }
     match check_index_file(path, opts.validate) {
         Ok(()) => true,
         Err(why) => {
-            log(&format!("    {name}: ダウンロードしたファイルの中身がおかしいので消します ({why})。"));
+            log(&trf!(
+                "    {name}: ダウンロードしたファイルの中身がおかしいので消します ({why})。",
+                "    {name}: the downloaded file is invalid, so it will be deleted ({why})."
+            ));
             let _ = std::fs::remove_file(path);
             false
         }

@@ -511,6 +511,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
+name = "zahyou-i18n"
+version = "12.0.0"
+
+[[package]]
 name = "zahyou-image"
 version = "12.0.0"
 dependencies = [
@@ -518,6 +522,7 @@ dependencies = [
  "image",
  "rayon",
  "tiff",
+ "zahyou-i18n",
  "zahyou-wcs",
 ]
 
@@ -528,6 +533,7 @@ dependencies = [
  "bytemuck",
  "memmap2",
  "rayon",
+ "zahyou-i18n",
  "zahyou-wcs",
 ]
 
@@ -547,6 +553,7 @@ version = "12.0.0"
 dependencies = [
  "rayon",
  "serde_json",
+ "zahyou-i18n",
  "zahyou-image",
  "zahyou-index",
  "zahyou-wcs",
@@ -555,6 +562,9 @@ dependencies = [
 [[package]]
 name = "zahyou-wcs"
 version = "12.0.0"
+dependencies = [
+ "zahyou-i18n",
+]
 
 [[package]]
 name = "zerocopy"

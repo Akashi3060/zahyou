@@ -66,6 +66,14 @@ impl Solve {
     pub fn label(self) -> &'static str {
         SOLVE_CHOICES.iter().find(|(_, s)| *s == self).map(|(l, _)| *l).unwrap_or(SOLVE_DEFAULT)
     }
+    /// 画面に出す名前(今の言語)。`label()` は gui.json に書く文言(日本語のまま)なので、画面には出さずこちらを使う
+    pub fn display(self) -> &'static str {
+        match self {
+            Solve::Auto => zahyou_i18n::tr("自動 (インターネットがあれば使う)", "Auto (use the internet if available)"),
+            Solve::Online => zahyou_i18n::tr("オンラインのみ", "Online only"),
+            Solve::Offline => zahyou_i18n::tr("オフラインのみ", "Offline only"),
+        }
+    }
     pub fn from_label(s: &str) -> Option<Solve> {
         let s = SOLVE_RENAMED.iter().find(|(old, _)| *old == s).map(|(_, new)| *new).unwrap_or(s);
         SOLVE_CHOICES.iter().find(|(l, _)| *l == s).map(|(_, v)| *v)
@@ -368,8 +376,8 @@ mod tests {
         assert!(j.contains("\"solve\": \"自動 (インターネットがあれば使う)\""));
         assert!(j.contains("\"indexdir\": \"C:\\\\AstrometryData\""));
         assert!(j.contains("\"result_tab\": \"orig\",\n \"api_key\": \""));
-        // キーの値は文に書かない(assert! は失敗しても式しか書かない)
-        assert!(j.ends_with(&format!("\"api_key\": \"{}\"\n}}", s.api_key.expose())));
+        // キーの値は文に書かない(assert! は失敗しても式しか書かない)。v13 で足した lang は api_key のあと
+        assert!(j.ends_with(&format!("\"api_key\": \"{}\",\n \"lang\": \"ja\"\n}}", s.api_key.expose())));
         assert_eq!(Settings::from_json(&j), s);
     }
 

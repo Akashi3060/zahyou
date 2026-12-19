@@ -91,10 +91,10 @@ pub fn install_panic_hook() {
         let msg = panic_message(info.payload());
         let mut detail = Vec::new();
         if let Some(loc) = info.location() {
-            detail.push(format!("場所: {}:{}:{}", loc.file(), loc.line(), loc.column()));
+            detail.push(zahyou_i18n::trf!("場所: {}:{}:{}", "Location: {}:{}:{}", loc.file(), loc.line(), loc.column()));
         }
         if let Some(name) = std::thread::current().name() {
-            detail.push(format!("スレッド: {name}"));
+            detail.push(zahyou_i18n::trf!("スレッド: {name}", "Thread: {name}"));
         }
         LAST_PANIC.with(|p| *p.borrow_mut() = Some((msg, detail)));
         default(info);
@@ -107,7 +107,7 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     } else if let Some(s) = payload.downcast_ref::<String>() {
         s.clone()
     } else {
-        "(中身の分からない panic)".to_string()
+        zahyou_i18n::tr("(中身の分からない panic)", "(panic with unknown contents)").to_string()
     }
 }
 
@@ -132,13 +132,13 @@ pub fn spawn_busy(job: Job, name: &str, f: impl FnOnce(&Job) -> String + Send + 
             Ok(final_msg) => job.send(Msg::Done(final_msg)),
             Err((msg, detail)) => {
                 job.send(Msg::Failed { to: job.to, msg, detail });
-                job.send(Msg::Done("失敗しました。ログを見てください。".into()));
+                job.send(Msg::Done(zahyou_i18n::tr("失敗しました。ログを見てください。", "Failed. See the log.").into()));
             }
         }
     });
     if let Err(e) = spawned {
-        j2.send(Msg::Failed { to: j2.to, msg: format!("スレッドを起こせません: {e}"), detail: Vec::new() });
-        j2.send(Msg::Done("失敗しました。ログを見てください。".into()));
+        j2.send(Msg::Failed { to: j2.to, msg: zahyou_i18n::trf!("スレッドを起こせません: {e}", "Could not start the thread: {e}"), detail: Vec::new() });
+        j2.send(Msg::Done(zahyou_i18n::tr("失敗しました。ログを見てください。", "Failed. See the log.").into()));
     }
 }
 

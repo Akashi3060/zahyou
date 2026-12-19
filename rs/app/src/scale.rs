@@ -217,8 +217,12 @@ pub fn estimate_pixel_scale(
     {
         let s = ARCSEC_PER_UM_PER_MM * pix / f;
         if in_scale_range(s) {
-            let why =
-                format!("{pk}={}um と FOCAL_LENGTH_MM={}mm から", zahyou_net::pyfmt::py_float_repr(pix), fmt_g(f));
+            let why = zahyou_i18n::trf!(
+                "{pk}={}um と FOCAL_LENGTH_MM={}mm から",
+                "from {pk}={}um and FOCAL_LENGTH_MM={}mm",
+                zahyou_net::pyfmt::py_float_repr(pix),
+                fmt_g(f)
+            );
             return (Some(s), why);
         }
     }
@@ -226,14 +230,14 @@ pub fn estimate_pixel_scale(
     if let Some(w) = header_wcs(header) {
         let s = wcs_scale_arcsec(&w);
         if in_scale_range(s) {
-            return (Some(s), "画像に既にあった WCS から".to_string());
+            return (Some(s), zahyou_i18n::tr("画像に既にあった WCS から", "from the WCS already in the image").to_string());
         }
     }
 
     if let Some((v, k)) = first_float(header, &SCALE_KEYS) {
         let s = v.abs() * if k == "CDELT1" { 3600.0 } else { 1.0 };
         if in_scale_range(s) {
-            return (Some(s), format!("ヘッダ {k} から"));
+            return (Some(s), zahyou_i18n::trf!("ヘッダ {k} から", "from header {k}"));
         }
     }
 
@@ -242,7 +246,12 @@ pub fn estimate_pixel_scale(
     {
         let s = ARCSEC_PER_UM_PER_MM * pix / focal;
         if in_scale_range(s) {
-            let why = format!("{pk}={}um, {fk}={}mm から", zahyou_net::pyfmt::py_float_repr(pix), fmt_g(focal));
+            let why = zahyou_i18n::trf!(
+                "{pk}={}um, {fk}={}mm から",
+                "from {pk}={}um, {fk}={}mm",
+                zahyou_net::pyfmt::py_float_repr(pix),
+                fmt_g(focal)
+            );
             return (Some(s), why);
         }
     }
@@ -250,11 +259,18 @@ pub fn estimate_pixel_scale(
     if let Some((w, h)) = size {
         // Python は `if s:`(0 でなければ採る。範囲は見ない)
         if let Some(s) = remembered_scale(header, w, h, cache_file).filter(|s| *s != 0.0) {
-            return (Some(s), "前回この機材で解いたときの実測値".to_string());
+            return (Some(s), zahyou_i18n::tr("前回この機材で解いたときの実測値", "measured the last time this equipment was solved").to_string());
         }
     }
 
-    (None, "手がかりなし (インデックスファイルが対応する画角を総当たりします)".to_string())
+    (
+        None,
+        zahyou_i18n::tr(
+            "手がかりなし (インデックスファイルが対応する画角を総当たりします)",
+            "no hint (trying every field of view the index files cover)",
+        )
+        .to_string(),
+    )
 }
 
 /// 解けたスケールから焦点距離 [mm] を逆算する(ヘッダーに画素サイズがあるときだけ。Python の `implied_focal_length`)。
@@ -313,8 +329,9 @@ pub fn missing_index_advice<S: AsRef<str>>(fov_arcmin: f64, names: &[S]) -> (boo
     let Some(&n0) = need.first() else {
         return (
             false,
-            vec![format!(
-                "画角 {fov_arcmin:.1}′ はインデックスファイルの範囲 (2′〜2000′) の外なので、この画角のままでは解けません。"
+            vec![zahyou_i18n::trf!(
+                "画角 {fov_arcmin:.1}′ はインデックスファイルの範囲 (2′〜2000′) の外なので、この画角のままでは解けません。",
+                "A field of view of {fov_arcmin:.1}′ is outside the range of the index files (2′ to 2000′), so it cannot be solved as is."
             )],
         );
     };
@@ -327,9 +344,17 @@ pub fn missing_index_advice<S: AsRef<str>>(fov_arcmin: f64, names: &[S]) -> (boo
     (
         false,
         vec![
-            format!("画角 {fov_arcmin:.1}′ に対応するインデックスファイル ({}′〜{}′ のスケール) がありません。", fmt_g(lo), fmt_g(hi)),
-            format!("必要なファイル: {files}"),
-            format!("取得: ［準備］タブのスケールの一覧で index-{series} にチェックを入れ、「選んだスケールをダウンロード」を押してください。"),
+            zahyou_i18n::trf!(
+                "画角 {fov_arcmin:.1}′ に対応するインデックスファイル ({}′〜{}′ のスケール) がありません。",
+                "No index file covers a field of view of {fov_arcmin:.1}′ (scales {}′ to {}′).",
+                fmt_g(lo),
+                fmt_g(hi)
+            ),
+            zahyou_i18n::trf!("必要なファイル: {files}", "Required file: {files}"),
+            zahyou_i18n::trf!(
+                "取得: ［準備］タブのスケールの一覧で index-{series} にチェックを入れ、「選んだスケールをダウンロード」を押してください。",
+                "To get it: in the [Setup] tab, tick index-{series} in the scale list and press \"Download selected scales\"."
+            ),
         ],
     )
 }

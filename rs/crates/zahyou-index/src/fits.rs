@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 
 use crate::pyfmt::{float_repr, py_rstrip, py_strip, str_repr};
+use zahyou_i18n::{tr, trf};
 
 /// FITS のブロックの大きさ。
 pub const FITS_BLOCK: usize = 2880;
@@ -73,8 +74,12 @@ impl Header {
         match self.map.get(key) {
             Some(FitsValue::Int(i)) => Ok(*i),
             None if default.is_some() => Ok(default.unwrap_or(0)),
-            Some(v) => Err(format!("ヘッダーの {key} が整数ではありません({})", v.py_repr())),
-            None => Err(format!("ヘッダーの {key} が整数ではありません(None)")),
+            Some(v) => Err(trf!(
+                "ヘッダーの {key} が整数ではありません({})",
+                "Header {key} is not an integer ({})",
+                v.py_repr()
+            )),
+            None => Err(trf!("ヘッダーの {key} が整数ではありません(None)", "Header {key} is not an integer (None)")),
         }
     }
 
@@ -259,22 +264,27 @@ pub fn read_hdus<S: BlockSource>(src: &mut S, size: u64) -> Result<(Vec<Hdu>, u6
         while !done {
             let at = pos
                 .checked_add(nblk * FITS_BLOCK as u64)
-                .ok_or_else(|| ReadError::Bad("ヘッダーが大きすぎます".to_string()))?;
+                .ok_or_else(|| ReadError::Bad(tr("ヘッダーが大きすぎます", "The header is too large").to_string()))?;
             let got = src.read_at(at, &mut blk).map_err(ReadError::Io)?;
             let blk = &blk[..got];
             if nblk == 0 {
                 let first = ascii_replace(&blk[..blk.len().min(8)]);
                 let first = py_strip(&first);
                 if hdus.is_empty() && first != "SIMPLE" {
-                    return Err(ReadError::Bad(format!("FITS ではありません(先頭が {})", str_repr(first))));
+                    return Err(ReadError::Bad(trf!(
+                        "FITS ではありません(先頭が {})",
+                        "Not a FITS file (it starts with {})",
+                        str_repr(first)
+                    )));
                 }
                 if !hdus.is_empty() && first != "XTENSION" {
                     return Ok((hdus, pos, size)); // 後ろに余計なもの(呼ぶ側が大きさで気づく)
                 }
             }
             if got < FITS_BLOCK {
-                return Err(ReadError::Bad(format!(
+                return Err(ReadError::Bad(trf!(
                     "ヘッダーの途中でファイルが終わっています({} 個目の HDU、{} バイト目から)",
+                    "The file ends in the middle of a header (HDU {}, starting at byte {})",
                     hdus.len() + 1,
                     pos
                 )));
@@ -295,7 +305,7 @@ pub fn read_hdus<S: BlockSource>(src: &mut S, size: u64) -> Result<(Vec<Hdu>, u6
         }
         let naxis = hdr.int("NAXIS", Some(0))?;
         let mut n: i128 = 0;
-        let too_big = || ReadError::Bad("ヘッダーのデータの大きさが大きすぎます".to_string());
+        let too_big = || ReadError::Bad(tr("ヘッダーのデータの大きさが大きすぎます", "The data size in the header is too large").to_string());
         if naxis > 0 {
             n = 1;
             let mut k: i128 = 1;
@@ -315,7 +325,7 @@ pub fn read_hdus<S: BlockSource>(src: &mut S, size: u64) -> Result<(Vec<Hdu>, u6
                 .ok_or_else(too_big)?;
         }
         if n < 0 {
-            return Err(ReadError::Bad("ヘッダーのデータの大きさが負です".to_string()));
+            return Err(ReadError::Bad(tr("ヘッダーのデータの大きさが負です", "The data size in the header is negative").to_string()));
         }
         let n = u64::try_from(n).map_err(|_| too_big())?;
         let data = pos.checked_add(nblk * FITS_BLOCK as u64).ok_or_else(too_big)?;
@@ -324,7 +334,7 @@ pub fn read_hdus<S: BlockSource>(src: &mut S, size: u64) -> Result<(Vec<Hdu>, u6
         pos = data.checked_add(padded).ok_or_else(too_big)?;
     }
     if hdus.is_empty() {
-        return Err(ReadError::Bad("空のファイルです".to_string()));
+        return Err(ReadError::Bad(tr("空のファイルです", "The file is empty").to_string()));
     }
     Ok((hdus, pos, size))
 }

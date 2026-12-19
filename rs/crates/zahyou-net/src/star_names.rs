@@ -49,7 +49,7 @@ impl NamedStar {
         if let Some(h) = self.hip {
             parts.push(format!("HIP {h}"));
         }
-        if parts.is_empty() { self.name_official.to_string() } else { format!("{}({})", self.name_official, parts.join("、")) }
+        if parts.is_empty() { self.name_official.to_string() } else { format!("{}({})", self.name_official, parts.join(zahyou_i18n::tr("、", ", "))) }
     }
 }
 

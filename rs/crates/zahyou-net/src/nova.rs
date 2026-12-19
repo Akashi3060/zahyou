@@ -29,6 +29,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use zahyou_i18n::{tr, trf};
 
 /// nova.astrometry.net(astroquery の conf.server と同じ)
 pub const NOVA_URL: &str = "https://nova.astrometry.net";
@@ -115,9 +116,11 @@ impl ApiKey {
     /// 値を出さない説明(自己診断・画面の注記用): 「空」「既定のキー (16 文字)」「既定と違うキー (N 文字)」
     pub fn describe(&self) -> String {
         match self.usable() {
-            None => "空".to_string(),
-            Some(k) if k == DEFAULT_API_KEY => format!("既定のキー ({} 文字)", k.chars().count()),
-            Some(k) => format!("既定と違うキー ({} 文字)", k.chars().count()),
+            None => tr("空", "empty").to_string(),
+            Some(k) if k == DEFAULT_API_KEY => {
+                trf!("既定のキー ({} 文字)", "default key ({} characters)", k.chars().count())
+            }
+            Some(k) => trf!("既定と違うキー ({} 文字)", "non-default key ({} characters)", k.chars().count()),
         }
     }
 }
@@ -364,13 +367,13 @@ impl NovaClient {
             }
             Ok(text)
         })?;
-        serde_json::from_str(&text).map_err(|e| NetError::Failed(format!("応答を読めません ({e})")))
+        serde_json::from_str(&text).map_err(|e| NetError::Failed(trf!("応答を読めません ({e})", "Cannot read the response ({e})")))
     }
 
     fn get_json(&self, path: &str, stop: &dyn Fn() -> bool) -> Result<Value, NetError> {
         let url = format!("{}/api/{path}", self.base);
         let text = self.get_text(url, "", stop)?;
-        serde_json::from_str(&text).map_err(|e| NetError::Failed(format!("応答を読めません ({e})")))
+        serde_json::from_str(&text).map_err(|e| NetError::Failed(trf!("応答を読めません ({e})", "Cannot read the response ({e})")))
     }
 
     /// GET して本文を文字列で。HTTP 200 でなければ Failed(「{what}HTTP nnn」)。
@@ -393,7 +396,13 @@ impl NovaClient {
             return Ok(());
         }
         if api_key.trim().is_empty() {
-            return Err(NetError::Failed("Astrometry.net の API キーが空です(画面の「API キー」の欄に入れてください)".into()));
+            return Err(NetError::Failed(
+                tr(
+                    "Astrometry.net の API キーが空です(画面の「API キー」の欄に入れてください)",
+                    "The Astrometry.net API key is empty (enter it in the \"API key\" field on screen)",
+                )
+                .into(),
+            ));
         }
         let v = self.post_form("login", &login_body(api_key.trim()), stop)?;
         if v.get("status").and_then(|s| s.as_str()) != Some("success") {
@@ -402,13 +411,13 @@ impl NovaClient {
         let s = v
             .get("session")
             .and_then(|s| s.as_str())
-            .ok_or_else(|| NetError::Failed("ログインの応答に session がありません".into()))?;
+            .ok_or_else(|| NetError::Failed(tr("ログインの応答に session がありません", "The login response has no session").into()))?;
         self.session = Some(s.to_string());
         Ok(())
     }
 
     fn session(&self) -> Result<&str, NetError> {
-        self.session.as_deref().ok_or_else(|| NetError::Failed("ログインしていません".into()))
+        self.session.as_deref().ok_or_else(|| NetError::Failed(tr("ログインしていません", "Not logged in").into()))
     }
 
     /// 星のリストを送る。戻り値 subid。
@@ -457,7 +466,7 @@ impl NovaClient {
             }
             Ok(text)
         })?;
-        let v: Value = serde_json::from_str(&text).map_err(|e| NetError::Failed(format!("応答を読めません ({e})")))?;
+        let v: Value = serde_json::from_str(&text).map_err(|e| NetError::Failed(trf!("応答を読めません ({e})", "Cannot read the response ({e})")))?;
         subid(&v).map_err(NetError::Failed)
     }
 
@@ -476,7 +485,11 @@ impl NovaClient {
                     Ok(v) => job = v.get("jobs").and_then(|j| j.get(0)).and_then(|j| j.as_u64()),
                     Err(NetError::Cancelled) => return Err(NetError::Cancelled),
                     Err(e) if !warned => {
-                        log(&format!("  - nova の状態を聞けませんでした ({})。続けて待ちます。", net_msg(&e)));
+                        log(&trf!(
+                            "  - nova の状態を聞けませんでした ({})。続けて待ちます。",
+                            "  - Could not get the status from nova ({}). Continuing to wait.",
+                            net_msg(&e)
+                        ));
                         warned = true;
                     }
                     Err(_) => {}
@@ -491,7 +504,11 @@ impl NovaClient {
                     Ok(v) => status = v.get("status").and_then(|s| s.as_str()).unwrap_or("").to_string(),
                     Err(NetError::Cancelled) => return Err(NetError::Cancelled),
                     Err(e) if !warned => {
-                        log(&format!("  - nova の状態を聞けませんでした ({})。続けて待ちます。", net_msg(&e)));
+                        log(&trf!(
+                            "  - nova の状態を聞けませんでした ({})。続けて待ちます。",
+                            "  - Could not get the status from nova ({}). Continuing to wait.",
+                            net_msg(&e)
+                        ));
                         warned = true;
                     }
                     Err(_) => {}
@@ -526,7 +543,7 @@ impl NovaClient {
 fn net_msg(e: &NetError) -> String {
     match e {
         NetError::Failed(m) => m.clone(),
-        NetError::Cancelled => "中止".into(),
+        NetError::Cancelled => tr("中止", "stopped").into(),
     }
 }
 
@@ -557,7 +574,7 @@ fn run_stoppable<T: Send + 'static>(
         let f = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         return match f {
             Some(f) => f(abandon).map_err(NetError::Failed),
-            None => Err(NetError::Failed("要求を始められませんでした".into())),
+            None => Err(NetError::Failed(tr("要求を始められませんでした", "Could not start the request").into())),
         };
     }
     loop {
@@ -569,7 +586,7 @@ fn run_stoppable<T: Send + 'static>(
             Ok(r) => return r.map_err(NetError::Failed),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             // f が panic した
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(NetError::Failed("要求の途中で問題が起きました".into())),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(NetError::Failed(tr("要求の途中で問題が起きました", "A problem occurred during the request").into())),
         }
     }
 }
@@ -584,7 +601,7 @@ struct StopReader<'a> {
 impl Read for StopReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if self.abandon.load(Ordering::Relaxed) {
-            return Err(std::io::Error::other("中止しました"));
+            return Err(std::io::Error::other(tr("中止しました", "Stopped")));
         }
         // 64 KiB ずつ渡す(中止をこまめに見るため)
         let rest = &self.data[self.pos.min(self.data.len())..];
@@ -598,7 +615,7 @@ impl Read for StopReader<'_> {
 fn subid(v: &Value) -> Result<u64, String> {
     v.get("subid")
         .and_then(|s| s.as_u64())
-        .ok_or_else(|| format!("投稿の応答に subid がありません ({})", v))
+        .ok_or_else(|| trf!("投稿の応答に subid がありません ({})", "The submission response has no subid ({})", v))
 }
 
 fn make_boundary(data: &[u8]) -> String {
@@ -647,7 +664,11 @@ fn solve_online_inner(client: &mut NovaClient, req: &OnlineRequest, stop: &dyn F
         // xylist は FITS 規約で 1 始まり
         let xs: Vec<f64> = src.iter().map(|p| p.0 + 1.0).collect();
         let ys: Vec<f64> = src.iter().map(|p| p.1 + 1.0).collect();
-        log(&format!("  - 検出した {} 個の星の位置だけを送ります。", xs.len()));
+        log(&trf!(
+            "  - 検出した {} 個の星の位置だけを送ります。",
+            "  - Sending only the positions of the {} detected stars.",
+            xs.len()
+        ));
         client.login(req.api_key, stop)?;
         let sub = client.submit_source_list(&settings, &xs, &ys, req.width, req.height, stop)?;
         match client.monitor(sub, timeout, stop, log)? {
@@ -656,7 +677,11 @@ fn solve_online_inner(client: &mut NovaClient, req: &OnlineRequest, stop: &dyn F
                 return Ok(Some(NovaSolution { header, cards, submission_id: sub, job_id, from_source_list: true }));
             }
             Outcome::TimedOut => {
-                return Err(NetError::Failed(format!("オンライン解析が {:.0} 秒で終わりませんでした。", req.timeout_s)));
+                return Err(NetError::Failed(trf!(
+                    "オンライン解析が {:.0} 秒で終わりませんでした。",
+                    "The online analysis did not finish within {:.0} s.",
+                    req.timeout_s
+                )));
             }
             Outcome::Failed => {}
         }
@@ -667,7 +692,10 @@ fn solve_online_inner(client: &mut NovaClient, req: &OnlineRequest, stop: &dyn F
         if stop() {
             return Err(NetError::Cancelled);
         }
-        log("  - 星の位置だけでは解けなかったので、画像そのものを送ります。");
+        log(tr(
+            "  - 星の位置だけでは解けなかったので、画像そのものを送ります。",
+            "  - Star positions alone were not enough to solve it, so the image itself will be sent.",
+        ));
     }
 
     let Some(path) = req.image_path else {
@@ -684,6 +712,10 @@ fn solve_online_inner(client: &mut NovaClient, req: &OnlineRequest, stop: &dyn F
             Ok(Some(NovaSolution { header, cards, submission_id: sub, job_id, from_source_list: false }))
         }
         Outcome::Failed => Ok(None),
-        Outcome::TimedOut => Err(NetError::Failed(format!("オンライン解析が {:.0} 秒で終わりませんでした。", req.timeout_s))),
+        Outcome::TimedOut => Err(NetError::Failed(trf!(
+            "オンライン解析が {:.0} 秒で終わりませんでした。",
+            "The online analysis did not finish within {:.0} s.",
+            req.timeout_s
+        ))),
     }
 }

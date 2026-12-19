@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use crate::pipeline::{self, InputMode, RunEnv, RunParams, RunResult, SolveMode};
+use zahyou_i18n::{tr, trf};
 
 /// 自己診断の 1 項目。
 #[derive(Clone, Debug, PartialEq)]
@@ -33,9 +34,9 @@ pub const SELFTEST_TARGET: &str = "UCAC4 660-021020";
 /// 解析の方法の画面の言い方(Python の SOLVE_CHOICES)。
 pub fn solve_mode_label(m: SolveMode) -> &'static str {
     match m {
-        SolveMode::Auto => "自動 (インターネットがあれば使う)",
-        SolveMode::Online => "オンラインのみ",
-        SolveMode::Offline => "オフラインのみ",
+        SolveMode::Auto => tr("自動 (インターネットがあれば使う)", "Auto (use the internet if available)"),
+        SolveMode::Online => tr("オンラインのみ", "Online only"),
+        SolveMode::Offline => tr("オフラインのみ", "Offline only"),
     }
 }
 
@@ -68,21 +69,30 @@ pub fn selftest_rows(
 ) -> Vec<Check> {
     let mut out = Vec::new();
     if !image.exists() {
-        out.push(Check::new("画像がある", false, image.display().to_string()));
+        out.push(Check::new(tr("画像がある", "Image exists"), false, image.display().to_string()));
         return out;
     }
     // 解析エンジンは exe に組み込み(Python 版は zahyou_engine.py を探して読み込んでいた)
-    out.push(Check::new("エンジンを読み込める", true, format!("組み込み (zahyou {})", pipeline::log_version())));
+    out.push(Check::new(
+        tr("エンジンを読み込める", "Engine loads"),
+        true,
+        trf!("組み込み (zahyou {})", "built in (zahyou {})", pipeline::log_version()),
+    ));
 
     let index_dir = index_dir.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(pipeline::DEFAULT_INDEX_DIR));
     let diag = pipeline::solver_diagnostics(&index_dir);
     out.push(Check::new(
-        "インデックスファイルを調べられる",
+        tr("インデックスファイルを調べられる", "Index files can be checked"),
         true,
-        format!(
+        trf!(
             "{} ファイル / {}",
+            "{} files / {}",
             diag.indexes.len(),
-            if diag.ok { "オフライン解析できます" } else { "まだ足りません" }
+            if diag.ok {
+                tr("オフライン解析できます", "offline analysis is possible")
+            } else {
+                tr("まだ足りません", "not enough yet")
+            }
         ),
     ));
     let mode = force.unwrap_or(if diag.ok { SolveMode::Offline } else { SolveMode::Auto });
@@ -98,26 +108,30 @@ pub fn selftest_rows(
     let t0 = Instant::now();
     let (res, log1) = run_logged(&params, env);
     out.push(Check::new(
-        "解析が終わる",
+        tr("解析が終わる", "Analysis finishes"),
         true,
-        format!("{:.1} 秒 / {}", t0.elapsed().as_secs_f64(), solve_mode_label(mode)),
+        trf!("{:.1} 秒 / {}", "{:.1} s / {}", t0.elapsed().as_secs_f64(), solve_mode_label(mode)),
     ));
     let nums = res.numbers();
     let num = |i: usize| nums.as_ref().map(|n| n[i].1.clone()).unwrap_or_else(|| "—".to_string());
-    out.push(Check::new("距離が出る", res.offsets.is_some(), num(0)));
-    out.push(Check::new("赤経方向が出る", res.offsets.is_some(), num(1)));
-    out.push(Check::new("赤緯方向が出る", res.offsets.is_some(), num(2)));
-    out.push(Check::new("図が 2 枚できる", res.figures.len() == 2, format!("{} 枚", res.figures.len())));
+    out.push(Check::new(tr("距離が出る", "Distance is shown"), res.offsets.is_some(), num(0)));
+    out.push(Check::new(tr("赤経方向が出る", "RA direction is shown"), res.offsets.is_some(), num(1)));
+    out.push(Check::new(tr("赤緯方向が出る", "Dec direction is shown"), res.offsets.is_some(), num(2)));
+    out.push(Check::new(
+        tr("図が 2 枚できる", "Two figures are made"),
+        res.figures.len() == 2,
+        trf!("{} 枚", "{} figures", res.figures.len()),
+    ));
     let detail = res.detail().unwrap_or_default();
     out.push(Check::new(
-        "画像中心などが出る",
-        detail.contains("画素スケール"),
+        tr("画像中心などが出る", "Image center etc. are shown"),
+        detail.contains(tr("画素スケール", "Pixel scale")),
         detail.chars().take(70).collect::<String>(),
     ));
-    out.push(Check::new("ログが流れている", log1.contains("解析結果"), ""));
+    out.push(Check::new(tr("ログが流れている", "The log is written"), log1.contains(tr("解析結果", "Analysis result")), ""));
     out.push(Check::new(
-        "結果の文が出る",
-        res.status_text().contains("解析できました"),
+        tr("結果の文が出る", "The result message is shown"),
+        res.status_text().contains(tr("解析できました", "Analysis finished")),
         format!("{:?}", res.status_text()),
     ));
 
@@ -128,16 +142,20 @@ pub fn selftest_rows(
     let cap = |i: usize| nums2.as_ref().map(|n| n[i].0.clone()).unwrap_or_default();
     let val = |i: usize| nums2.as_ref().map(|n| n[i].1.clone()).unwrap_or_else(|| "—".to_string());
     out.push(Check::new(
-        "目標なしでも解ける",
+        tr("目標なしでも解ける", "Solves without a target"),
         res2.summary.is_some() && val(0) != "—",
         format!("{} = {}", cap(0), val(0)),
     ));
     out.push(Check::new(
-        "向きが数字で出る",
-        cap(0).contains("画像中心"),
+        tr("向きが数字で出る", "The orientation is shown as numbers"),
+        cap(0).contains(tr("画像中心", "Image center")),
         format!("{} = {} / {} = {}", cap(1), val(1), cap(2), val(2)),
     ));
-    out.push(Check::new("目標なしの図は 1 枚", res2.figures.len() == 1, format!("{} 枚", res2.figures.len())));
+    out.push(Check::new(
+        tr("目標なしの図は 1 枚", "One figure without a target"),
+        res2.figures.len() == 1,
+        trf!("{} 枚", "{} figures", res2.figures.len()),
+    ));
     *log_out = log2;
     out
 }
@@ -160,7 +178,7 @@ pub fn format_report(rows: &[Check], log: &str) -> String {
     lines.push(format!("  {n_ok}/{} passed", rows.len()));
     if !log.is_empty() {
         lines.push(String::new());
-        lines.push(format!("--- 解析ログ {}", "-".repeat(46)));
+        lines.push(format!("--- {} {}", tr("解析ログ", "Analysis log"), "-".repeat(46)));
         lines.push(log.trim_end().to_string());
     }
     lines.join("\n")
@@ -257,7 +275,7 @@ pub fn bench_with(images: &[(String, PathBuf)], repeat: usize, out_json: Option<
     if let Some(p) = out_json
         && let Err(e) = std::fs::write(p, bench_json(&results))
     {
-        eprintln!("結果を書けませんでした: {}: {e}", p.display());
+        eprintln!("{}", trf!("結果を書けませんでした: {}: {e}", "Could not write the result: {}: {e}", p.display()));
         return 1;
     }
     if results.is_empty() { 1 } else { 0 }

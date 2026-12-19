@@ -10,6 +10,7 @@
 //! 4 成分(CMYK・YCCK)のもの。それ以外(算術符号・12 bit・ロスレス・プログレッシブで係数が最後まで来ないもの)は Err を返す。
 //! 呼ぶ側(raster.rs)はそのとき image クレートで読み直す。データが途中で切れていたら Err(Pillow も Err)。
 
+use zahyou_i18n::tr;
 use rayon::prelude::*;
 
 /// ジグザグの順 → 自然な順(はみ出した位置は 63。libjpeg の jpeg_natural_order と同じ)。
@@ -20,7 +21,9 @@ const NATURAL: [usize; 80] = [
 ];
 
 /// データが途中で切れているときのエラー文の頭(Pillow も Err にする。ほかのエラーは image クレートで読み直してよい)
-pub(crate) const TRUNCATED: &str = "JPEG のデータが途中で切れています";
+pub(crate) fn truncated() -> &'static str {
+    tr("JPEG のデータが途中で切れています", "JPEG data is truncated")
+}
 
 /// 復号した画像。`channels` は 1(グレー)・3(R G B)・4(libjpeg の出力の C M Y K。Pillow はこれを反転して使う)。
 pub(crate) struct Jpeg {
@@ -46,7 +49,7 @@ impl Huff {
     fn new(counts: &[u8; 16], vals: Vec<u8>) -> Result<Huff, String> {
         let total: usize = counts.iter().map(|&c| c as usize).sum();
         if total > 256 || total > vals.len() {
-            return Err("JPEG のハフマン表が不正です".into());
+            return Err(tr("JPEG のハフマン表が不正です", "Invalid JPEG Huffman table").into());
         }
         let mut maxcode = [-1i32; 18];
         let mut valptr = [0i32; 17];
@@ -76,7 +79,7 @@ impl Huff {
                 maxcode[l] = code - 1;
             }
             if code > (1 << l) {
-                return Err("JPEG のハフマン表が不正です".into());
+                return Err(tr("JPEG のハフマン表が不正です", "Invalid JPEG Huffman table").into());
             }
             code <<= 1;
         }
@@ -172,7 +175,7 @@ impl<'a> Bits<'a> {
             code = (code << 1) | self.bit() as i32;
             l += 1;
             if l > 16 {
-                return Err("JPEG のハフマン符号が壊れています".into());
+                return Err(tr("JPEG のハフマン符号が壊れています", "JPEG Huffman code is corrupt").into());
             }
             if code <= h.maxcode[l] {
                 let idx = h.valptr[l] + code - h.mincode[l];
@@ -180,7 +183,7 @@ impl<'a> Bits<'a> {
                     .vals
                     .get(idx as usize)
                     .copied()
-                    .ok_or_else(|| "JPEG のハフマン符号が壊れています".to_string());
+                    .ok_or_else(|| tr("JPEG のハフマン符号が壊れています", "JPEG Huffman code is corrupt").to_string());
             }
         }
     }
@@ -201,9 +204,9 @@ impl<'a> Bits<'a> {
             }
             (None, _) | (Some(0xFF), None) => {
                 self.eof = true;
-                Err(TRUNCATED.into())
+                Err(truncated().into())
             }
-            _ => Err("JPEG の RST マーカーが見つかりません".into()),
+            _ => Err(tr("JPEG の RST マーカーが見つかりません", "JPEG RST marker not found").into()),
         }
     }
 }
@@ -251,7 +254,7 @@ struct Frame {
 fn be16(b: &[u8], i: usize) -> Result<usize, String> {
     match (b.get(i), b.get(i + 1)) {
         (Some(&x), Some(&y)) => Ok(((x as usize) << 8) | y as usize),
-        _ => Err(TRUNCATED.into()),
+        _ => Err(truncated().into()),
     }
 }
 
@@ -274,7 +277,7 @@ fn decode_scan(
     let mut pred = vec![0i32; sc.len()];
     let mut eobrun: u32 = 0;
     let table = |t: &[Option<Huff>; 4], i: usize| -> Result<Huff, String> {
-        t.get(i).and_then(|x| x.clone()).ok_or_else(|| "JPEG のハフマン表がありません".to_string())
+        t.get(i).and_then(|x| x.clone()).ok_or_else(|| tr("JPEG のハフマン表がありません", "JPEG Huffman table is missing").to_string())
     };
     let need_dc = ss == 0 && ah == 0;
     let need_ac = ss > 0;
@@ -284,11 +287,11 @@ fn decode_scan(
     if !fr.progressive {
         for (k, &(_, td, ta)) in sc.iter().enumerate() {
             if dcs[k].is_none() || acs[k].is_none() {
-                return Err(format!("JPEG のハフマン表 {td}/{ta} がありません"));
+                return Err(zahyou_i18n::trf!("JPEG のハフマン表 {td}/{ta} がありません", "JPEG Huffman table {td}/{ta} is missing"));
             }
         }
     } else if (need_dc && dcs.iter().any(|x| x.is_none())) || (need_ac && acs.iter().any(|x| x.is_none())) {
-        return Err("JPEG のハフマン表がありません".into());
+        return Err(tr("JPEG のハフマン表がありません", "JPEG Huffman table is missing").into());
     }
     // 走査に入る MCU の並び
     let interleaved = sc.len() > 1;
@@ -298,7 +301,7 @@ fn decode_scan(
         let c = &fr.comps[sc[0].0];
         (c.dw.div_ceil(8), c.dh.div_ceil(8))
     };
-    let total = nx.checked_mul(ny).ok_or("JPEG が大きすぎます")?;
+    let total = nx.checked_mul(ny).ok_or(tr("JPEG が大きすぎます", "JPEG is too large"))?;
     let mut done = 0usize;
     for my in 0..ny {
         for mx in 0..nx {
@@ -315,18 +318,18 @@ fn decode_scan(
                     for h in 0..bh_ {
                         let (bx, by) = if interleaved { (mx * comp.h + h, my * comp.v + v) } else { (mx, my) };
                         let off = (by * comp.bw + bx) * 64;
-                        let blk = comp.coefs.get_mut(off..off + 64).ok_or("JPEG の係数の位置が範囲外です")?;
+                        let blk = comp.coefs.get_mut(off..off + 64).ok_or(tr("JPEG の係数の位置が範囲外です", "JPEG coefficient position is out of range"))?;
                         if !fr.progressive {
                             // ベースライン: DC の差分と AC のランレングス
-                            let dch = dcs[k].as_ref().ok_or("表がありません")?;
+                            let dch = dcs[k].as_ref().ok_or(tr("表がありません", "Table is missing"))?;
                             let t = b.decode(dch)? as u32;
                             if t > 16 {
-                                return Err("JPEG の DC の大きさが不正です".into());
+                                return Err(tr("JPEG の DC の大きさが不正です", "Invalid JPEG DC size").into());
                             }
                             let diff = extend(b.bits(t), t);
                             pred[k] = pred[k].wrapping_add(diff);
                             blk[0] = pred[k] as i16;
-                            let ach = acs[k].as_ref().ok_or("表がありません")?;
+                            let ach = acs[k].as_ref().ok_or(tr("表がありません", "Table is missing"))?;
                             let mut z = 1usize;
                             while z < 64 {
                                 let rs = b.decode(ach)?;
@@ -345,10 +348,10 @@ fn decode_scan(
                             }
                         } else if ss == 0 {
                             if ah == 0 {
-                                let dch = dcs[k].as_ref().ok_or("表がありません")?;
+                                let dch = dcs[k].as_ref().ok_or(tr("表がありません", "Table is missing"))?;
                                 let t = b.decode(dch)? as u32;
                                 if t > 16 {
-                                    return Err("JPEG の DC の大きさが不正です".into());
+                                    return Err(tr("JPEG の DC の大きさが不正です", "Invalid JPEG DC size").into());
                                 }
                                 let diff = extend(b.bits(t), t);
                                 pred[k] = pred[k].wrapping_add(diff);
@@ -362,7 +365,7 @@ fn decode_scan(
                                 eobrun -= 1;
                                 continue;
                             }
-                            let ach = acs[k].as_ref().ok_or("表がありません")?;
+                            let ach = acs[k].as_ref().ok_or(tr("表がありません", "Table is missing"))?;
                             let mut z = ss;
                             while z <= se {
                                 let rs = b.decode(ach)?;
@@ -390,7 +393,7 @@ fn decode_scan(
                             let m1: i32 = -1i32 << al;
                             let mut z = ss;
                             if eobrun == 0 {
-                                let ach = acs[k].as_ref().ok_or("表がありません")?;
+                                let ach = acs[k].as_ref().ok_or(tr("表がありません", "Table is missing"))?;
                                 while z <= se {
                                     let rs = b.decode(ach)?;
                                     let mut r = (rs >> 4) as i32;
@@ -444,13 +447,13 @@ fn decode_scan(
                 }
             }
             if b.eof {
-                return Err(TRUNCATED.into());
+                return Err(truncated().into());
             }
         }
     }
     let _ = total;
     if b.eof {
-        return Err(TRUNCATED.into());
+        return Err(truncated().into());
     }
     // 走査の後ろの次のマーカーを探す(RST と詰め物は飛ばす)
     let mut p = b.pos;
@@ -460,7 +463,7 @@ fn decode_scan(
         }
         p += 1;
     }
-    Err(format!("{TRUNCATED} (EOI がありません)"))
+    Err(zahyou_i18n::trf!("{} (EOI がありません)", "{} (EOI is missing)", truncated()))
 }
 
 // ----------------------------------------------------------- 逆 DCT ---
@@ -678,7 +681,7 @@ fn upsample(p: &Plane, fh: usize, fv: usize, w: usize, h: usize) -> Result<Vec<u
                 *v = p.at(x / fh, y / fv) as u8;
             }
         }),
-        _ => return Err("JPEG の色差のサンプリング係数に対応していません".into()),
+        _ => return Err(tr("JPEG の色差のサンプリング係数に対応していません", "Unsupported JPEG chroma sampling factors").into()),
     }
     Ok(out)
 }
@@ -706,7 +709,7 @@ fn ycc_tables() -> ([i32; 256], [i32; 256], [i64; 256], [i64; 256]) {
 
 pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
     if d.len() < 4 || d[0] != 0xFF || d[1] != 0xD8 {
-        return Err("JPEG ではありません".into());
+        return Err(tr("JPEG ではありません", "Not a JPEG").into());
     }
     let mut qt: [Option<[u16; 64]>; 4] = [None; 4];
     let mut dc: [Option<Huff>; 4] = [None, None, None, None];
@@ -738,29 +741,29 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
         }
         let len = be16(d, pos)?;
         if len < 2 || pos + len > d.len() {
-            return Err(TRUNCATED.into());
+            return Err(truncated().into());
         }
         let seg = &d[pos + 2..pos + len];
         match m {
             0xC0..=0xC2 => {
                 if frame.is_some() {
-                    return Err("JPEG の SOF が 2 つあります".into());
+                    return Err(tr("JPEG の SOF が 2 つあります", "JPEG has two SOF markers").into());
                 }
                 if seg.len() < 6 || seg[0] != 8 {
-                    return Err("8 bit 以外の JPEG には対応していません".into());
+                    return Err(tr("8 bit 以外の JPEG には対応していません", "JPEG other than 8-bit is not supported").into());
                 }
                 let h = be16(seg, 1)?;
                 let w = be16(seg, 3)?;
                 let nf = seg[5] as usize;
                 if w == 0 || h == 0 || !(nf == 1 || nf == 3 || nf == 4) || seg.len() < 6 + nf * 3 {
-                    return Err("この JPEG の成分の構成には対応していません".into());
+                    return Err(tr("この JPEG の成分の構成には対応していません", "This JPEG component layout is not supported").into());
                 }
                 let mut comps = Vec::new();
                 for i in 0..nf {
                     let c = &seg[6 + i * 3..9 + i * 3];
                     let (hs, vs) = ((c[1] >> 4) as usize, (c[1] & 15) as usize);
                     if !(1..=4).contains(&hs) || !(1..=4).contains(&vs) || c[2] > 3 {
-                        return Err("JPEG の成分の設定が不正です".into());
+                        return Err(tr("JPEG の成分の設定が不正です", "Invalid JPEG component settings").into());
                     }
                     comps.push(Comp {
                         id: c[0],
@@ -782,23 +785,23 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
                 let mcuy = h.div_ceil(8 * vmax);
                 for c in comps.iter_mut() {
                     if hmax % c.h != 0 || vmax % c.v != 0 {
-                        return Err("JPEG の色差のサンプリング係数の比が整数ではありません".into());
+                        return Err(tr("JPEG の色差のサンプリング係数の比が整数ではありません", "JPEG chroma sampling factor ratio is not an integer").into());
                     }
                     c.bw = mcux * c.h;
                     c.bh = mcuy * c.v;
                     c.dw = (w * c.h).div_ceil(hmax);
                     c.dh = (h * c.v).div_ceil(vmax);
-                    let n = c.bw.checked_mul(c.bh).and_then(|x| x.checked_mul(64)).ok_or("JPEG が大きすぎます")?;
+                    let n = c.bw.checked_mul(c.bh).and_then(|x| x.checked_mul(64)).ok_or(tr("JPEG が大きすぎます", "JPEG is too large"))?;
                     if n > (1usize << 30) {
-                        return Err("JPEG が大きすぎます".into());
+                        return Err(tr("JPEG が大きすぎます", "JPEG is too large").into());
                     }
-                    c.coefs.try_reserve_exact(n).map_err(|_| "JPEG が大きすぎてメモリに載りません".to_string())?;
+                    c.coefs.try_reserve_exact(n).map_err(|_| tr("JPEG が大きすぎてメモリに載りません", "JPEG is too large to fit in memory").to_string())?;
                     c.coefs.resize(n, 0);
                 }
                 frame = Some(Frame { w, h, progressive: m == 0xC2, comps, hmax, vmax, mcux, mcuy });
             }
             0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
-                return Err("算術符号・ロスレス・階層型の JPEG には対応していません".into());
+                return Err(tr("算術符号・ロスレス・階層型の JPEG には対応していません", "Arithmetic-coded, lossless and hierarchical JPEG are not supported").into());
             }
             0xC4 => {
                 let mut i = 0;
@@ -808,9 +811,9 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
                     let mut counts = [0u8; 16];
                     counts.copy_from_slice(&seg[i + 1..i + 17]);
                     let n: usize = counts.iter().map(|&c| c as usize).sum();
-                    let vals = seg.get(i + 17..i + 17 + n).ok_or("JPEG のハフマン表が途中で切れています")?.to_vec();
+                    let vals = seg.get(i + 17..i + 17 + n).ok_or(tr("JPEG のハフマン表が途中で切れています", "JPEG Huffman table is truncated"))?.to_vec();
                     if th > 3 || tc > 1 {
-                        return Err("JPEG のハフマン表の番号が不正です".into());
+                        return Err(tr("JPEG のハフマン表の番号が不正です", "Invalid JPEG Huffman table number").into());
                     }
                     let hf = Huff::new(&counts, vals)?;
                     if tc == 0 {
@@ -827,12 +830,12 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
                     let pq = seg[i] >> 4;
                     let tq = (seg[i] & 15) as usize;
                     if tq > 3 {
-                        return Err("JPEG の量子化表の番号が不正です".into());
+                        return Err(tr("JPEG の量子化表の番号が不正です", "Invalid JPEG quantization table number").into());
                     }
                     let mut t = [0u16; 64];
                     for k in 0..64 {
                         let v = if pq == 0 {
-                            *seg.get(i + 1 + k).ok_or("JPEG の量子化表が途中で切れています")? as u16
+                            *seg.get(i + 1 + k).ok_or(tr("JPEG の量子化表が途中で切れています", "JPEG quantization table is truncated"))? as u16
                         } else {
                             be16(seg, i + 1 + 2 * k)? as u16
                         };
@@ -854,17 +857,17 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
                 }
             }
             0xDA => {
-                let fr = frame.as_mut().ok_or("JPEG の SOS が SOF より前にあります")?;
-                let ns = *seg.first().ok_or("JPEG の SOS が短すぎます")? as usize;
+                let fr = frame.as_mut().ok_or(tr("JPEG の SOS が SOF より前にあります", "JPEG SOS comes before SOF"))?;
+                let ns = *seg.first().ok_or(tr("JPEG の SOS が短すぎます", "JPEG SOS is too short"))? as usize;
                 if ns == 0 || ns > 4 || seg.len() < 1 + ns * 2 + 3 {
-                    return Err("JPEG の SOS が不正です".into());
+                    return Err(tr("JPEG の SOS が不正です", "Invalid JPEG SOS").into());
                 }
                 let mut sc = Vec::new();
                 for k in 0..ns {
                     let cid = seg[1 + k * 2];
                     let t = seg[2 + k * 2];
                     let ci =
-                        fr.comps.iter().position(|c| c.id == cid).ok_or("JPEG の SOS の成分が SOF にありません")?;
+                        fr.comps.iter().position(|c| c.id == cid).ok_or(tr("JPEG の SOS の成分が SOF にありません", "JPEG SOS component is not in SOF"))?;
                     sc.push((ci, (t >> 4) as usize, (t & 15) as usize));
                 }
                 let ss = seg[1 + ns * 2] as usize;
@@ -872,13 +875,13 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
                 let ah = (seg[3 + ns * 2] >> 4) as u32;
                 let al = (seg[3 + ns * 2] & 15) as u32;
                 if fr.progressive && (ss > se || se > 63 || (ss == 0 && se != 0) || (ss > 0 && ns != 1) || al > 13) {
-                    return Err("JPEG のプログレッシブの走査が不正です".into());
+                    return Err(tr("JPEG のプログレッシブの走査が不正です", "Invalid JPEG progressive scan").into());
                 }
                 // 量子化表を固定し、係数の精度を記録する
                 for &(ci, _, _) in &sc {
                     let c = &mut fr.comps[ci];
                     if c.quant.is_none() {
-                        c.quant = Some(qt[c.tq].ok_or("JPEG の量子化表がありません")?);
+                        c.quant = Some(qt[c.tq].ok_or(tr("JPEG の量子化表がありません", "JPEG quantization table is missing"))?);
                     }
                     let (s0, s1) = if fr.progressive { (ss, se) } else { (0, 63) };
                     // s0 <= s1 <= 63(プログレッシブは上で確かめた。ベースラインは 0..=63)
@@ -891,23 +894,23 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
         }
         pos += len;
     }
-    let mut fr = frame.ok_or("JPEG に画像がありません")?;
+    let mut fr = frame.ok_or(tr("JPEG に画像がありません", "JPEG has no image"))?;
     if !eoi {
-        return Err(format!("{TRUNCATED} (EOI がありません)"));
+        return Err(zahyou_i18n::trf!("{} (EOI がありません)", "{} (EOI is missing)", truncated()));
     }
     // プログレッシブで低い周波数の係数が最後まで来ていなければ、libjpeg は平滑化をかける(ここでは扱わない)
     for c in &fr.comps {
         if c.quant.is_none() {
-            return Err("JPEG に走査の無い成分があります".into());
+            return Err(tr("JPEG に走査の無い成分があります", "JPEG has a component with no scan").into());
         }
         if fr.progressive && c.coef_bits[0] >= 0 && c.coef_bits[1..10].iter().any(|&b| b != 0) {
-            return Err("係数が最後まで来ていないプログレッシブ JPEG です".into());
+            return Err(tr("係数が最後まで来ていないプログレッシブ JPEG です", "Progressive JPEG whose coefficients are incomplete").into());
         }
     }
     // 逆 DCT → 成分の面
     let mut planes = Vec::new();
     for c in fr.comps.iter_mut() {
-        let q = c.quant.ok_or("量子化表がありません")?;
+        let q = c.quant.ok_or(tr("量子化表がありません", "Quantization table is missing"))?;
         let stride = c.bw * 8;
         let mut data = vec![0u8; stride * c.bh * 8];
         let coefs = std::mem::take(&mut c.coefs);

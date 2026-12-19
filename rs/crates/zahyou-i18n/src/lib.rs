@@ -9,6 +9,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
+static FORCED: AtomicBool = AtomicBool::new(false);
 
 /// 表示する言語
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +44,16 @@ impl Lang {
 
 pub fn set_lang(l: Lang) {
     ENGLISH.store(l == Lang::En, Ordering::Relaxed);
+}
+
+/// 起動の引数 `--lang` で決めた言語。設定(gui.json)の言語より優先する(画面の撮影・自己診断を英語で回すため)
+pub fn force_lang(l: Lang) {
+    FORCED.store(true, Ordering::Relaxed);
+    set_lang(l);
+}
+
+pub fn is_forced() -> bool {
+    FORCED.load(Ordering::Relaxed)
 }
 
 pub fn lang() -> Lang {

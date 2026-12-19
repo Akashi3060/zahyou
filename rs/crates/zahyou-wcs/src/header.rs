@@ -4,6 +4,7 @@
 //! - 読む: 画像に入っている WCS([`Wcs::from_header_cards`])。Python 版は astropy に読ませていたので、
 //!   astropy(wcslib)と同じ空を指すように読む。扱えるのは赤道座標の TAN と TAN-SIP だけ。
 
+use zahyou_i18n::tr;
 use crate::card::{Card, CardValue, find_card};
 use crate::geom::radec_to_xyz;
 use crate::linalg::{Mat2, det2, mul2};
@@ -103,17 +104,17 @@ impl Wcs {
                 let unit = match &c.value {
                     CardValue::Str(s) => s.trim().to_ascii_lowercase(),
                     CardValue::None => String::new(),
-                    _ => return Err(format!("{key} が文字列でない")),
+                    _ => return Err(zahyou_i18n::trf!("{key} が文字列でない", "{key} is not a string")),
                 };
                 if !(unit.is_empty() || unit == "deg") {
-                    return Err(format!("{key} = '{unit}' には対応していない(deg だけ)"));
+                    return Err(zahyou_i18n::trf!("{key} = '{unit}' には対応していない(deg だけ)", "{key} = '{unit}' is not supported (only deg)"));
                 }
             }
         }
-        let ra0 = num(cards, "CRVAL1")?.ok_or("CRVAL1 が無い")?;
-        let dec0 = num(cards, "CRVAL2")?.ok_or("CRVAL2 が無い")?;
+        let ra0 = num(cards, "CRVAL1")?.ok_or(tr("CRVAL1 が無い", "CRVAL1 is missing"))?;
+        let dec0 = num(cards, "CRVAL2")?.ok_or(tr("CRVAL2 が無い", "CRVAL2 is missing"))?;
         if dec0.abs() > 90.0 {
-            return Err(format!("CRVAL2 = {dec0} が −90〜90 の外"));
+            return Err(zahyou_i18n::trf!("CRVAL2 = {dec0} が −90〜90 の外", "CRVAL2 = {dec0} is outside -90 to 90"));
         }
         let crpix = [num(cards, "CRPIX1")?.unwrap_or(0.0) - 1.0, num(cards, "CRPIX2")?.unwrap_or(0.0) - 1.0];
 
@@ -143,7 +144,7 @@ impl Wcs {
         }
         let d = det2(&cd);
         if !(d.is_finite() && d != 0.0) {
-            return Err("CD が特異(行列式が 0)".to_string());
+            return Err(tr("CD が特異(行列式が 0)", "CD is singular (determinant is 0)").to_string());
         }
 
         let sip = read_sip(cards)?;
@@ -154,10 +155,10 @@ impl Wcs {
 /// CTYPEn を読む(前後の空白を除き大文字にする)。
 fn ctype(cards: &[Card], key: &str) -> Result<String, String> {
     match find_card(cards, key) {
-        None => Err(format!("{key} が無い(画像に WCS が入っていない)")),
+        None => Err(zahyou_i18n::trf!("{key} が無い(画像に WCS が入っていない)", "{key} is missing (the image has no WCS)")),
         Some(c) => match &c.value {
             CardValue::Str(s) => Ok(s.trim().to_ascii_uppercase()),
-            _ => Err(format!("{key} が文字列でない")),
+            _ => Err(zahyou_i18n::trf!("{key} が文字列でない", "{key} is not a string")),
         },
     }
 }
@@ -166,24 +167,25 @@ fn ctype(cards: &[Card], key: &str) -> Result<String, String> {
 fn parse_ctype(s: &str, want: &str, axis: usize) -> Result<bool, String> {
     let b = s.as_bytes();
     if b.len() < 8 || b[4] != b'-' || !s.is_char_boundary(4) || !s.is_char_boundary(8) {
-        return Err(format!("CTYPE{axis} = '{s}' を読めない"));
+        return Err(zahyou_i18n::trf!("CTYPE{axis} = '{s}' を読めない", "Cannot read CTYPE{axis} = '{s}'"));
     }
     let coord = s[..4].trim_end_matches('-');
     let proj = &s[5..8];
     let rest = &s[8..];
     if coord != want {
-        return Err(format!(
+        return Err(zahyou_i18n::trf!(
             "CTYPE{axis} = '{s}': {} 軸には {want} が要る(赤道座標で、1 軸目が赤経・2 軸目が赤緯の WCS だけ読める)",
+            "CTYPE{axis} = '{s}': axis {} needs {want} (only equatorial WCS with RA on axis 1 and Dec on axis 2 can be read)",
             axis
         ));
     }
     if proj != "TAN" {
-        return Err(format!("CTYPE{axis} = '{s}': 投影 {proj} には対応していない(TAN と TAN-SIP だけ)"));
+        return Err(zahyou_i18n::trf!("CTYPE{axis} = '{s}': 投影 {proj} には対応していない(TAN と TAN-SIP だけ)", "CTYPE{axis} = '{s}': projection {proj} is not supported (only TAN and TAN-SIP)"));
     }
     match rest {
         "" => Ok(false),
         "-SIP" => Ok(true),
-        _ => Err(format!("CTYPE{axis} = '{s}': 歪みの形式 '{rest}' には対応していない(SIP だけ)")),
+        _ => Err(zahyou_i18n::trf!("CTYPE{axis} = '{s}': 歪みの形式 '{rest}' には対応していない(SIP だけ)", "CTYPE{axis} = '{s}': distortion type '{rest}' is not supported (only SIP)")),
     }
 }
 
@@ -193,8 +195,8 @@ fn num(cards: &[Card], key: &str) -> Result<Option<f64>, String> {
         None => Ok(None),
         Some(c) => match c.as_f64() {
             Some(v) if v.is_finite() => Ok(Some(v)),
-            Some(_) => Err(format!("{key} が有限の数でない")),
-            None => Err(format!("{key} の値が数値でない")),
+            Some(_) => Err(zahyou_i18n::trf!("{key} が有限の数でない", "{key} is not a finite number")),
+            None => Err(zahyou_i18n::trf!("{key} の値が数値でない", "{key} is not numeric")),
         },
     }
 }
@@ -204,7 +206,10 @@ fn order(cards: &[Card], key: &str) -> Result<Option<usize>, String> {
     match num(cards, key)? {
         None => Ok(None),
         Some(v) if v >= 0.0 && v.fract() == 0.0 && v <= MAX_SIP_ORDER as f64 => Ok(Some(v as usize)),
-        Some(v) => Err(format!("{key} = {v} は扱えない(0〜{MAX_SIP_ORDER} の整数)")),
+        Some(v) => Err(zahyou_i18n::trf!(
+                "{key} = {v} は扱えない(0〜{MAX_SIP_ORDER} の整数)",
+                "{key} = {v} is not supported (integer from 0 to {MAX_SIP_ORDER})"
+            )),
     }
 }
 
@@ -219,7 +224,7 @@ fn linear_transform(cards: &[Card]) -> Result<Mat2, String> {
     let cdelt1 = get("CDELT1")?;
     let cdelt2 = get("CDELT2")?;
     if cdelt1.is_none() && cdelt2.is_none() {
-        return Err("画素の大きさ(CDi_j か CDELTi)が無い".to_string());
+        return Err(tr("画素の大きさ(CDi_j か CDELTi)が無い", "Pixel scale (CDi_j or CDELTi) is missing").to_string());
     }
     let (c1, c2) = (cdelt1.unwrap_or(1.0), cdelt2.unwrap_or(1.0));
     let pck = [get("PC1_1")?, get("PC1_2")?, get("PC2_1")?, get("PC2_2")?];
@@ -240,7 +245,7 @@ fn read_sip(cards: &[Card]) -> Result<Option<Sip>, String> {
     let n = match (ao, bo) {
         (None, None) => return Ok(None),
         (Some(a), Some(b)) => a.max(b),
-        _ => return Err("A_ORDER と B_ORDER の片方しか無い".to_string()),
+        _ => return Err(tr("A_ORDER と B_ORDER の片方しか無い", "Only one of A_ORDER and B_ORDER is present").to_string()),
     };
     if n < 2 {
         return Ok(None);
@@ -254,7 +259,7 @@ fn read_sip(cards: &[Card]) -> Result<Option<Sip>, String> {
                 if let Some(v) = num(cards, &key)? {
                     if p + q < lo {
                         if v != 0.0 {
-                            return Err(format!("{key} = {v}: 1 次以下の SIP の項には対応していない"));
+                            return Err(zahyou_i18n::trf!("{key} = {v}: 1 次以下の SIP の項には対応していない", "{key} = {v}: SIP terms of order 1 or lower are not supported"));
                         }
                     } else {
                         c[p * m + q] = v;
@@ -271,7 +276,7 @@ fn read_sip(cards: &[Card]) -> Result<Option<Sip>, String> {
             let m = a.max(b);
             sip = sip.with_inverse(m, read("AP", m, 0)?, read("BP", m, 0)?)?;
         }
-        _ => return Err("AP_ORDER と BP_ORDER の片方しか無い".to_string()),
+        _ => return Err(tr("AP_ORDER と BP_ORDER の片方しか無い", "Only one of AP_ORDER and BP_ORDER is present").to_string()),
     }
     Ok(Some(sip))
 }

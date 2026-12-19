@@ -11,6 +11,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use zahyou_i18n::{tr, trf};
 
 /// 表のファイル名(インデックスファイルの置き場所に置く)。
 pub const FILE_NAME: &str = "gaia-dr4-g16.zgaia";
@@ -115,8 +116,8 @@ impl PosSource {
         match self {
             PosSource::GaiaDr4 => "Gaia DR4",
             PosSource::GaiaDr3 => "Gaia DR3",
-            PosSource::Hipparcos2007 => "Hipparcos(2007 年版)",
-            PosSource::Hipparcos1997 => "Hipparcos(1997 年版)",
+            PosSource::Hipparcos2007 => tr("Hipparcos(2007 年版)", "Hipparcos (2007 edition)"),
+            PosSource::Hipparcos1997 => tr("Hipparcos(1997 年版)", "Hipparcos (1997 edition)"),
             PosSource::Tycho2 => "Tycho-2",
             PosSource::Tycho1 => "Tycho-1",
             PosSource::Ucac4 => "UCAC4",
@@ -288,17 +289,18 @@ impl LocalCatalog {
 
     /// 表を開いてヘッダーを確かめる。各セクションがファイルに収まるかまで見る。
     pub fn open(path: &Path) -> Result<Self, String> {
-        let mut file = File::open(path).map_err(|e| format!("{} を開けません: {e}", path.display()))?;
+        let mut file = File::open(path).map_err(|e| trf!("{} を開けません: {e}", "Cannot open {}: {e}", path.display()))?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
         let mut h = vec![0u8; HEADER];
-        file.read_exact(&mut h).map_err(|_| format!("{} はクロスマッチ表ではありません(短すぎます)", path.display()))?;
+        file.read_exact(&mut h).map_err(|_| trf!("{} はクロスマッチ表ではありません(短すぎます)", "{} is not a crossmatch table (too short)", path.display()))?;
         if &h[..8] != MAGIC {
-            return Err(format!("{} はクロスマッチ表ではありません", path.display()));
+            return Err(trf!("{} はクロスマッチ表ではありません", "{} is not a crossmatch table", path.display()));
         }
         let version = u32_at(&h, 8);
         if version != VERSION {
-            return Err(format!(
-                "クロスマッチ表の形式のバージョン {version} は読めません(この zahyou が読めるのは {VERSION})。zahyou を更新してください"
+            return Err(trf!(
+                "クロスマッチ表の形式のバージョン {version} は読めません(この zahyou が読めるのは {VERSION})。zahyou を更新してください",
+                "Crossmatch table format version {version} is not supported (this zahyou reads version {VERSION}). Please update zahyou"
             ));
         }
         let mut offs = [0u64; N_SECTIONS];
@@ -349,11 +351,15 @@ impl LocalCatalog {
         ];
         for (k, (o, s)) in c.offs.iter().zip(sizes).enumerate() {
             if *o < HEADER as u64 || o.checked_add(s).is_none_or(|e| e > len) {
-                return Err(format!("{} が壊れているか、途中までしかありません(セクション {k})", path.display()));
+                return Err(trf!(
+                    "{} が壊れているか、途中までしかありません(セクション {k})",
+                    "{} is corrupted or incomplete (section {k})",
+                    path.display()
+                ));
             }
         }
         if c.n_bands == 0 || c.n_cells == 0 || u64::from(u32::MAX) <= n {
-            return Err(format!("{} の中身が正しくありません", path.display()));
+            return Err(trf!("{} の中身が正しくありません", "The contents of {} are invalid", path.display()));
         }
         Ok(c)
     }
@@ -379,7 +385,7 @@ impl LocalCatalog {
         self.file
             .seek(SeekFrom::Start(self.offs[sec as usize] + byte_off))
             .and_then(|_| self.file.read_exact(&mut b))
-            .map_err(|e| format!("{} を読めません: {e}", self.path.display()))?;
+            .map_err(|e| trf!("{} を読めません: {e}", "Cannot read {}: {e}", self.path.display()))?;
         Ok(b)
     }
 
@@ -400,7 +406,7 @@ impl LocalCatalog {
     /// 番号 `i` の星。
     pub fn star(&mut self, i: u32) -> Result<LocalStar, String> {
         if u64::from(i) >= self.n_stars {
-            return Err(format!("星の番号 {i} が表の外です"));
+            return Err(trf!("星の番号 {i} が表の外です", "Star number {i} is outside the table"));
         }
         let k = u64::from(i);
         let ra = self.i32s(Sec::Ra, k, 1)?[0];
@@ -435,10 +441,16 @@ impl LocalCatalog {
             }
         }
         if lo >= u64::from(self.n_alt) || self.u32_one(Sec::AltIdx, lo)? != i {
-            return Err(format!("{} が壊れています(星 {i} の位置の出典が無い)", self.path.display()));
+            return Err(trf!(
+                "{} が壊れています(星 {i} の位置の出典が無い)",
+                "{} is corrupted (no position source for star {i})",
+                self.path.display()
+            ));
         }
         let c = self.read_bytes(Sec::AltSrc, lo, 1)?[0];
-        PosSource::from_code(c).ok_or_else(|| format!("{} が壊れています(位置の出典 {c})", self.path.display()))
+        PosSource::from_code(c).ok_or_else(|| {
+            trf!("{} が壊れています(位置の出典 {c})", "{} is corrupted (position source {c})", self.path.display())
+        })
     }
 
     /// 星表番号で検索する。表に無ければ Ok(None)。番号はあるが位置のデータが無い番号(削除・空のレコードなど)も Ok(None)
@@ -502,7 +514,11 @@ impl LocalCatalog {
             }
         };
         if idx == EMPTY && !matches!(name, CatName::Sao(_) | CatName::Xz(_) | CatName::Zc(_)) {
-            return Err(format!("{} が壊れています({name} のインデックスの値)", self.path.display()));
+            return Err(trf!(
+                "{} が壊れています({name} のインデックスの値)",
+                "{} is corrupted (index value for {name})",
+                self.path.display()
+            ));
         }
         Ok(Some(idx))
     }
@@ -621,19 +637,26 @@ pub fn fetch_table(
         NetError::Failed(m)
     };
     if src.size == 0 || src.sha256.len() != 64 {
-        return Err(fail("このバージョンの zahyou には、ダウンロードするクロスマッチ表がまだ決まっていません。".into()));
+        return Err(fail(
+            tr(
+                "このバージョンの zahyou には、ダウンロードするクロスマッチ表がまだ決まっていません。",
+                "This version of zahyou has no crossmatch table to download yet.",
+            )
+            .into(),
+        ));
     }
-    std::fs::create_dir_all(index_dir).map_err(|e| fail(format!("{} を作れません ({e})", index_dir.display())))?;
+    std::fs::create_dir_all(index_dir)
+        .map_err(|e| fail(trf!("{} を作れません ({e})", "Cannot create {} ({e})", index_dir.display())))?;
     let dest = LocalCatalog::path_in(index_dir);
     if dest.is_file() && std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) == src.size {
-        log("同じ大きさの表がすでにあります。中身を確かめています...");
+        log(tr("同じ大きさの表がすでにあります。中身を確かめています...", "A table of the same size already exists. Verifying its contents..."));
         match crate::update::sha256_file(&dest, stop) {
             Ok(Some(h)) if h == src.sha256 => {
-                log("クロスマッチ表はもう入っています。");
+                log(tr("クロスマッチ表はもう入っています。", "The crossmatch table is already installed."));
                 return Ok(dest);
             }
             Ok(None) => return Err(NetError::Cancelled),
-            _ => log("中身が違うので、ダウンロードし直します。"),
+            _ => log(tr("中身が違うので、ダウンロードし直します。", "The contents differ, so it will be downloaded again.")),
         }
     }
     let part = index_dir.join(format!("{FILE_NAME}.part"));
@@ -641,17 +664,27 @@ pub fn fetch_table(
     if let Ok(free) = fs4::available_space(index_dir)
         && free < src.size.saturating_sub(have) + (256 << 20)
     {
-        return Err(fail(format!(
+        return Err(fail(trf!(
             "{} の空きが足りません (要るのは約 {:.1} GB、空きは {:.1} GB)",
+            "Not enough free space on {} (need about {:.1} GB, {:.1} GB free)",
             index_dir.display(),
             (src.size - have) as f64 / 1e9,
             free as f64 / 1e9
         )));
     }
     if have > 0 {
-        log(&format!("前回の続きからダウンロードします ({:.1} / {:.1} GB)", have as f64 / 1e9, src.size as f64 / 1e9));
+        log(&trf!(
+            "前回の続きからダウンロードします ({:.1} / {:.1} GB)",
+            "Resuming the download ({:.1} / {:.1} GB)",
+            have as f64 / 1e9,
+            src.size as f64 / 1e9
+        ));
     } else {
-        log(&format!("クロスマッチ表をダウンロードしています ({:.1} GB)...", src.size as f64 / 1e9));
+        log(&trf!(
+            "クロスマッチ表をダウンロードしています ({:.1} GB)...",
+            "Downloading the crossmatch table ({:.1} GB)...",
+            src.size as f64 / 1e9
+        ));
     }
     let done = std::cell::Cell::new(have as i64);
     let mut account = |n: i64| {
@@ -661,18 +694,21 @@ pub fn fetch_table(
     progress(have, src.size);
     let opts = crate::http::ResumeOpts { segment: 32 << 20, ..Default::default() };
     crate::http::resume_download(&src.url, &part, Some(src.size), &opts, &mut account, stop, log, FILE_NAME)?;
-    log("中身を確かめています (SHA256)...");
+    log(tr("中身を確かめています (SHA256)...", "Verifying the contents (SHA256)..."));
     let h = match crate::update::sha256_file(&part, stop).map_err(fail)? {
         Some(h) => h,
         None => return Err(NetError::Cancelled),
     };
     if h != src.sha256 {
         let _ = std::fs::remove_file(&part);
-        return Err(fail(format!("中身が合いません (SHA256 {h})。捨てました。もう一度ダウンロードしてください。")));
+        return Err(fail(trf!(
+            "中身が合いません (SHA256 {h})。捨てました。もう一度ダウンロードしてください。",
+            "The contents do not match (SHA256 {h}). The file was discarded. Please download it again."
+        )));
     }
     LocalCatalog::open(&part).map_err(fail)?;
-    std::fs::rename(&part, &dest).map_err(|e| fail(format!("{} に置けません ({e})", dest.display())))?;
-    log(&format!("クロスマッチ表を {} に置きました。", dest.display()));
+    std::fs::rename(&part, &dest).map_err(|e| fail(trf!("{} に置けません ({e})", "Cannot place the file at {} ({e})", dest.display())))?;
+    log(&trf!("クロスマッチ表を {} に置きました。", "The crossmatch table was placed at {}.", dest.display()));
     Ok(dest)
 }
 

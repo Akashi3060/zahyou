@@ -45,11 +45,11 @@ pub fn north_up_frame(wcs: &Wcs, width: usize, height: usize) -> Result<(Wcs, us
     let (nx, ny) = (width as f64, height as f64);
     let scale = mean_pixel_scale_deg(wcs);
     if !(scale.is_finite() && scale > 0.0) {
-        return Err(PlotError::BadWcs("画素スケールが求められません".into()));
+        return Err(PlotError::BadWcs(zahyou_i18n::tr("画素スケールが求められません", "Cannot determine the pixel scale").into()));
     }
     let (ra, dec) = wcs.pix_to_radec((nx - 1.0) / 2.0, (ny - 1.0) / 2.0);
     if !(ra.is_finite() && dec.is_finite()) {
-        return Err(PlotError::BadWcs("画像中心の座標が求められません".into()));
+        return Err(PlotError::BadWcs(zahyou_i18n::tr("画像中心の座標が求められません", "Cannot determine the image center coordinates").into()));
     }
     let cd = [[-scale, 0.0], [0.0, scale]];
     let base = Wcs::tan(radec_to_xyz(ra, dec), [0.0, 0.0], cd);
@@ -63,7 +63,7 @@ pub fn north_up_frame(wcs: &Wcs, width: usize, height: usize) -> Result<(Wcs, us
                 px.push(a);
                 py.push(b);
             }
-            _ => return Err(PlotError::BadWcs("画像の四隅を北が上の図へ写せません".into())),
+            _ => return Err(PlotError::BadWcs(zahyou_i18n::tr("画像の四隅を北が上の図へ写せません", "Cannot map the image corners to the North-up figure").into())),
         }
     }
     let min = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
@@ -93,8 +93,9 @@ pub(crate) fn check_image(img: &Image2D) -> Result<(), PlotError> {
         return Err(PlotError::EmptyImage);
     }
     if img.width.checked_mul(img.height) != Some(img.data.len()) {
-        return Err(PlotError::BadImage(format!(
+        return Err(PlotError::BadImage(zahyou_i18n::trf!(
             "画素の数 {} が大きさ {}×{} と合いません",
+            "The pixel count {} does not match the size {}×{}",
             img.data.len(),
             img.width,
             img.height

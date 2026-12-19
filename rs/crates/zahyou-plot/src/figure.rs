@@ -321,21 +321,36 @@ impl Offsets {
 
     /// 「東」/「西」(Python: ra_min > 0 なら東)
     pub fn ra_dir(&self) -> &'static str {
-        if self.ra_arcmin > 0.0 { "東" } else { "西" }
+        if self.ra_arcmin > 0.0 { zahyou_i18n::tr("東", "E") } else { zahyou_i18n::tr("西", "W") }
     }
 
     /// 「北」/「南」
     pub fn dec_dir(&self) -> &'static str {
-        if self.dec_arcmin > 0.0 { "北" } else { "南" }
+        if self.dec_arcmin > 0.0 { zahyou_i18n::tr("北", "N") } else { zahyou_i18n::tr("南", "S") }
     }
 
     /// 解析ログに出す 4 行(Python の `report_offsets` の `_log` と同じ文。1 行目は改行で始まる)。
     pub fn report_lines(&self) -> Vec<String> {
         vec![
-            "\n  画像中心から目標までのずれ".to_string(),
-            format!("    角距離        : {:.3}′  ({:.1}″)", self.sep_arcmin, self.sep_arcsec),
-            format!("    赤経(RA) 方向 : {:.3}′ {}へ", self.ra_arcmin.abs(), self.ra_dir()),
-            format!("    赤緯(Dec)方向 : {:.3}′ {}へ", self.dec_arcmin.abs(), self.dec_dir()),
+            zahyou_i18n::tr("\n  画像中心から目標までのずれ", "\n  Offset from the image center to the target").to_string(),
+            zahyou_i18n::trf!(
+                "    角距離        : {:.3}′  ({:.1}″)",
+                "    Separation    : {:.3}′  ({:.1}″)",
+                self.sep_arcmin,
+                self.sep_arcsec
+            ),
+            zahyou_i18n::trf!(
+                "    赤経(RA) 方向 : {:.3}′ {}へ",
+                "    RA direction  : {:.3}′ toward {}",
+                self.ra_arcmin.abs(),
+                self.ra_dir()
+            ),
+            zahyou_i18n::trf!(
+                "    赤緯(Dec)方向 : {:.3}′ {}へ",
+                "    Dec direction : {:.3}′ toward {}",
+                self.dec_arcmin.abs(),
+                self.dec_dir()
+            ),
         ]
     }
 }
@@ -343,10 +358,10 @@ impl Offsets {
 /// 「撮影時の向き」のタイトル。目標があれば `目標: 04h07m38.88s +41d59m10.54s`、無ければ「目標未指定 (中心のみ表示)」。
 pub fn title_original(target: Option<(f64, f64)>) -> String {
     let sub = match target {
-        Some((ra, dec)) => format!("目標: {}", hmsdms(ra, dec, 2)),
-        None => "目標未指定 (中心のみ表示)".to_string(),
+        Some((ra, dec)) => zahyou_i18n::trf!("目標: {}", "Target: {}", hmsdms(ra, dec, 2)),
+        None => zahyou_i18n::tr("目標未指定 (中心のみ表示)", "No target given (center only)").to_string(),
     };
-    format!("撮影時の向き\n{sub}")
+    format!("{}\n{sub}", zahyou_i18n::tr("撮影時の向き", "Original orientation"))
 }
 
 /// 「北が上・東が左」のタイトル。`距離 1.58′ | RA 0.92′(東) Dec 1.29′(北)`。目標が無ければ 2 行目は「目標未指定 (中心のみ表示)」。
@@ -354,8 +369,9 @@ pub fn title_north_up(center: (f64, f64), target: Option<(f64, f64)>) -> String 
     match target {
         Some(t) => {
             let o = Offsets::new(center, t);
-            format!(
+            zahyou_i18n::trf!(
                 "北が上・東が左\n距離 {:.2}′ | RA {:.2}′({}) Dec {:.2}′({})",
+                "North up, East left\nDistance {:.2}′ | RA {:.2}′({}) Dec {:.2}′({})",
                 o.sep_arcmin,
                 o.ra_arcmin.abs(),
                 o.ra_dir(),
@@ -363,7 +379,11 @@ pub fn title_north_up(center: (f64, f64), target: Option<(f64, f64)>) -> String 
                 o.dec_dir()
             )
         }
-        None => "北が上・東が左\n目標未指定 (中心のみ表示)".to_string(),
+        None => zahyou_i18n::tr(
+            "北が上・東が左\n目標未指定 (中心のみ表示)",
+            "North up, East left\nNo target given (center only)",
+        )
+        .to_string(),
     }
 }
 
@@ -385,7 +405,11 @@ pub struct Summary {
 impl Summary {
     /// パリティの文言(「正 (鏡像なし)」/「負 (鏡像)」)。
     pub fn parity(&self) -> &'static str {
-        if self.mirrored { "負 (鏡像)" } else { "正 (鏡像なし)" }
+        if self.mirrored {
+            zahyou_i18n::tr("負 (鏡像)", "Negative (mirrored)")
+        } else {
+            zahyou_i18n::tr("正 (鏡像なし)", "Positive (not mirrored)")
+        }
     }
 
     /// 解析ログの結果の行(Python の `print_solution` と同じ文。1 行目は改行で始まる)。
@@ -393,14 +417,31 @@ impl Summary {
         let bar = "=".repeat(62);
         vec![
             format!("\n{bar}"),
-            "  解析結果".to_string(),
+            zahyou_i18n::tr("  解析結果", "  Result").to_string(),
             bar.clone(),
-            format!("  画像中心      : {}", hmsdms(self.center.0, self.center.1, 2)),
+            zahyou_i18n::trf!(
+                "  画像中心      : {}",
+                "  Image center  : {}",
+                hmsdms(self.center.0, self.center.1, 2)
+            ),
             format!("                  (RA {:.6}°, Dec {:.6}°)", self.center.0, self.center.1),
-            format!("  画素スケール  : {:.4} 秒角/px", self.scale_arcsec),
-            format!("  視野          : {:.2}′ x {:.2}′", self.fov_arcmin.0, self.fov_arcmin.1),
-            format!("  画面上方向    : 位置角 {:.2}°(北から東回り)", self.pa_deg),
-            format!("  パリティ      : {}", self.parity()),
+            zahyou_i18n::trf!(
+                "  画素スケール  : {:.4} 秒角/px",
+                "  Pixel scale   : {:.4} arcsec/px",
+                self.scale_arcsec
+            ),
+            zahyou_i18n::trf!(
+                "  視野          : {:.2}′ x {:.2}′",
+                "  Field of view : {:.2}′ x {:.2}′",
+                self.fov_arcmin.0,
+                self.fov_arcmin.1
+            ),
+            zahyou_i18n::trf!(
+                "  画面上方向    : 位置角 {:.2}°(北から東回り)",
+                "  Screen up     : position angle {:.2}° (from North through East)",
+                self.pa_deg
+            ),
+            zahyou_i18n::trf!("  パリティ      : {}", "  Parity        : {}", self.parity()),
         ]
     }
 }

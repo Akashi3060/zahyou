@@ -1,6 +1,7 @@
 //! [使い方] タブ: 更新の枠と短い手引き。
 
 use eframe::egui::{self, RichText};
+use zahyou_i18n::{tr, trf};
 
 use super::app::{APP_NAME, Action, ZahyouApp};
 use super::fonts::{self, pt};
@@ -88,11 +89,11 @@ fn notices_wrapped(cols: usize) -> std::rc::Rc<Vec<&'static str>> {
 /// 横のつまみを、egui が外側の欄の下端へ寄せて描くため(この欄が外側の欄の見えている範囲より下にあっても、
 /// 外側の欄の下端に横のつまみが浮いて見える)。
 fn notices_view(ui: &mut egui::Ui, th: &Theme) {
-    let title = RichText::new("同梱しているソフトウェアの表示 (THIRD-PARTY-NOTICES.md)").color(th.ink);
+    let title = RichText::new(tr("同梱しているソフトウェアの表示 (THIRD-PARTY-NOTICES.md)", "Bundled software notices (THIRD-PARTY-NOTICES.md)")).color(th.ink);
     egui::CollapsingHeader::new(title).id_salt("third_party_notices").default_open(false).show(ui, |ui| {
         ui.horizontal(|ui| {
-            widgets::muted(ui, th, "配布物の THIRD-PARTY-NOTICES.md と同じ文です。");
-            if ui.button("全文をコピー").clicked() {
+            widgets::muted(ui, th, tr("配布物の THIRD-PARTY-NOTICES.md と同じ文です。", "Same text as THIRD-PARTY-NOTICES.md in the distribution."));
+            if ui.button(tr("全文をコピー", "Copy all")).clicked() {
                 ui.ctx().copy_text(THIRD_PARTY_NOTICES.to_string());
             }
         });
@@ -146,119 +147,119 @@ fn help_lines() -> Vec<(Tag, String)> {
     use Tag::*;
     let mut v: Vec<(Tag, String)> = Vec::new();
     let mut add = |t: Tag, s: &str| v.push((t, s.to_string()));
-    add(Head, "使い方");
-    add(Plain, "1. [解析] タブで「参照...」を押して、天体画像を選びます (ウィンドウへドラッグしても選べます)。");
-    add(Plain, "   FITS / PNG / JPEG / TIFF が読めます。カラーでも動画キューブでも構いません。");
-    add(Plain, "2. 目標を指定します。天体名 (UCAC4 660-021020・Vega など) か、赤経・赤緯のどちらかです。");
-    add(Plain, "3. 「解析を実行」を押します。");
+    add(Head, tr("使い方", "How to use"));
+    add(Plain, tr("1. [解析] タブで「参照...」を押して、天体画像を選びます (ウィンドウへドラッグしても選べます)。", "1. On the [Analyze] tab, press \"Browse...\" and choose an image (you can also drag it onto the window)."));
+    add(Plain, tr("   FITS / PNG / JPEG / TIFF が読めます。カラーでも動画キューブでも構いません。", "   FITS / PNG / JPEG / TIFF are supported. Color images and video cubes are fine too."));
+    add(Plain, tr("2. 目標を指定します。天体名 (UCAC4 660-021020・Vega など) か、赤経・赤緯のどちらかです。", "2. Specify the target: either a star name (e.g. UCAC4 660-021020, Vega) or RA / Dec."));
+    add(Plain, tr("3. 「解析を実行」を押します。", "3. Press \"Run analysis\"."));
     add(Plain, "");
-    add(Head, "出た数字の読み方");
-    add(Plain, "画面上部の 3 つが答えです。いま向いている点 (画像の中心) から目標まで、");
-    add(Plain, "赤経方向と赤緯方向にどれだけ動かせばよいかを表しています。");
-    add(Plain, "図は 2 枚出ます。「撮影時の向き」は撮ったままの向き、「北が上」は");
-    add(Plain, "北を上・東を左にそろえたものです。赤道儀の軸操作と向きが揃います。");
-    add(Plain, "水色の × が画像の中心、黄色の ○ が目標、赤い矢印が動かす向きです。");
-    add(Plain, "図はホイールで拡大・縮小、ドラッグで移動できます。「全体」で元に戻ります。");
+    add(Head, tr("出た数字の読み方", "Reading the numbers"));
+    add(Plain, tr("画面上部の 3 つが答えです。いま向いている点 (画像の中心) から目標まで、", "The three values at the top are the answer. They show how far to move"));
+    add(Plain, tr("赤経方向と赤緯方向にどれだけ動かせばよいかを表しています。", "in RA and in Dec from the current pointing (the image center) to the target."));
+    add(Plain, tr("図は 2 枚出ます。「撮影時の向き」は撮ったままの向き、「北が上」は", "Two figures are shown. \"Original\" keeps the orientation as shot; \"North up\""));
+    add(Plain, tr("北を上・東を左にそろえたものです。赤道儀の軸操作と向きが揃います。", "puts north at the top and east on the left, matching the axes of an equatorial mount."));
+    add(Plain, tr("水色の × が画像の中心、黄色の ○ が目標、赤い矢印が動かす向きです。", "The light-blue × is the image center, the yellow ○ is the target, and the red arrow is the direction to move."));
+    add(Plain, tr("図はホイールで拡大・縮小、ドラッグで移動できます。「全体」で元に戻ります。", "Zoom the figure with the wheel and pan by dragging. \"Fit\" returns to the full view."));
     add(Plain, "");
-    add(Head, "ネットが無いところで使う");
-    add(Plain, "オフラインで解くのに要るのは、インデックスファイル (画角ごとに分かれた index-*.fits) だけです。");
-    add(Plain, "星の並びから向きを割り出す計算は zahyou の中で行うので、");
-    add(Bold, "ほかのソフトを入れる必要はありません。");
-    add(Plain, "[準備] タブで「まとめて準備する」を押すと、足りないインデックスファイルをダウンロードして、");
-    add(Plain, "1 本ずつ中身 (途中で切れていないか) を確かめます。");
-    add(Plain, "インデックスファイルは、望遠鏡の画角に合ったスケールだけあれば足ります。");
-    add(Plain, "  ・機材の数値が分からない  → 「おすすめをまとめてダウンロード」");
-    add(Plain, "      画角 4' 以上をぜんぶ (約 9.5 GB)。たいていはこれで足ります。");
-    add(Plain, "  ・焦点距離が分かる        → 入れてから「必要なスケールを選ぶ」");
-    add(Plain, "      要るスケールだけに絞れるので、ずっと小さく済みます。");
-    add(Muted, "途中で止めても、次に押せば続きからダウンロードを再開します。");
+    add(Head, tr("ネットが無いところで使う", "Using it without internet"));
+    add(Plain, tr("オフラインで解くのに要るのは、インデックスファイル (画角ごとに分かれた index-*.fits) だけです。", "All you need to solve offline is the index files (index-*.fits, split by field of view)."));
+    add(Plain, tr("星の並びから向きを割り出す計算は zahyou の中で行うので、", "The calculation that finds the orientation from the star pattern runs inside zahyou, so"));
+    add(Bold, tr("ほかのソフトを入れる必要はありません。", "you do not need to install any other software."));
+    add(Plain, tr("[準備] タブで「まとめて準備する」を押すと、足りないインデックスファイルをダウンロードして、", "On the [Setup] tab, press \"Set up everything\" to download the missing index files and"));
+    add(Plain, tr("1 本ずつ中身 (途中で切れていないか) を確かめます。", "verify each one (that it is not cut off)."));
+    add(Plain, tr("インデックスファイルは、望遠鏡の画角に合ったスケールだけあれば足ります。", "You only need the scales that match your telescope's field of view."));
+    add(Plain, tr("  ・機材の数値が分からない  → 「おすすめをまとめてダウンロード」", "  - Equipment values unknown  -> \"Download the recommended set\""));
+    add(Plain, tr("      画角 4' 以上をぜんぶ (約 9.5 GB)。たいていはこれで足ります。", "      Everything for fields of 4' and larger (about 9.5 GB). This is usually enough."));
+    add(Plain, tr("  ・焦点距離が分かる        → 入れてから「必要なスケールを選ぶ」", "  - Focal length known       -> enter it, then \"Select needed scales\""));
+    add(Plain, tr("      要るスケールだけに絞れるので、ずっと小さく済みます。", "      This narrows it to just the scales you need, so it is much smaller."));
+    add(Muted, tr("途中で止めても、次に押せば続きからダウンロードを再開します。", "If you stop partway, pressing the button again resumes the download."));
     add(Plain, "");
-    add(Head, "ネットにつながっているとき (オンライン解析)");
-    add(Plain, "[解析] の「方法」が「自動」なら、ネットがあれば先に nova.astrometry.net に問い合わせ、");
-    add(Plain, "解けなければ zahyou の中で解きます (オフライン)。問い合わせには API キーが要ります。");
-    add(Plain, "キーは [解析] の「API キー」の欄に入っています。はじめは作者のキー (既定) が入っているので、");
-    add(Plain, "そのままで使えます。自分のキーを使うなら欄に貼り付けてください");
-    add(Plain, "(キーは nova.astrometry.net に登録すると、自分のページで見られます)。");
-    add(Plain, "欄は伏せ字で、「表示」で中身が見えます。「元に戻す」で既定のキーに戻ります。");
-    add(Plain, "欄を空にすると、「自動」は問い合わせを飛ばして、はじめからオフラインで解きます。");
-    add(Plain, "「オンラインのみ」は欄が空だと始められません。");
-    add(Plain, "nova.astrometry.net へ送るもの (送る前に確かめることはしません):");
-    add(Plain, "  ・まず、検出した星の位置 (画像の中の座標の一覧) と画像の大きさ。");
-    add(Plain, "    目標の方向や画素スケールが分かっていれば、探す範囲の手がかりも送ります。");
-    add(Plain, "  ・星の位置だけで解けなければ、画像ファイルそのもの (ファイル名も) を送ります。");
-    add(Plain, "どちらも「公開しない」の指定 (publicly_visible = n) を付けて送ります。");
-    add(Bold, "ただし、nova.astrometry.net に送ったものは第三者に見られることがあります");
-    add(Plain, "(nova の仕組み上、一覧や画像ファイルからは完全には隠れない場合があります)。");
-    add(Plain, "  ・nova のトップや画像の一覧、送ったものの詳細ページには出ません。");
-    add(Plain, "  ・nova の検索ページ・利用者のページには、送った時刻と API キーの持ち主のアカウント名が出ます。");
-    add(Plain, "  ・番号が分かれば、解いた位置と向き・送った星の座標・星を点で描いた絵が見えます。");
-    add(Plain, "星の位置だけで解けたときは、写真そのものは送りません。");
-    add(Plain, "送りたくないときは、「方法」を「オフラインのみ」にするか、API キーの欄を空にしてください。");
-    add(Muted, "キーは設定 (下の置き場所の gui.json) に覚えます。");
+    add(Head, tr("ネットにつながっているとき (オンライン解析)", "When you are online (online analysis)"));
+    add(Plain, tr("[解析] の「方法」が「自動」なら、ネットがあれば先に nova.astrometry.net に問い合わせ、", "If Method on the [Analyze] tab is \"Auto\" and you are online, it first queries nova.astrometry.net,"));
+    add(Plain, tr("解けなければ zahyou の中で解きます (オフライン)。問い合わせには API キーが要ります。", "and if that fails it solves inside zahyou (offline). The query needs an API key."));
+    add(Plain, tr("キーは [解析] の「API キー」の欄に入っています。はじめは作者のキー (既定) が入っているので、", "The key is in the \"API key\" field on the [Analyze] tab. It starts out as the author's key (the default),"));
+    add(Plain, tr("そのままで使えます。自分のキーを使うなら欄に貼り付けてください", "so you can use it as is. To use your own key, paste it into the field"));
+    add(Plain, tr("(キーは nova.astrometry.net に登録すると、自分のページで見られます)。", "(after registering at nova.astrometry.net you can see your key on your own page)."));
+    add(Plain, tr("欄は伏せ字で、「表示」で中身が見えます。「元に戻す」で既定のキーに戻ります。", "The field is masked; \"Show\" reveals it. \"Reset\" restores the default key."));
+    add(Plain, tr("欄を空にすると、「自動」は問い合わせを飛ばして、はじめからオフラインで解きます。", "If you empty the field, \"Auto\" skips the query and solves offline from the start."));
+    add(Plain, tr("「オンラインのみ」は欄が空だと始められません。", "\"Online only\" cannot start when the field is empty."));
+    add(Plain, tr("nova.astrometry.net へ送るもの (送る前に確かめることはしません):", "What is sent to nova.astrometry.net (no confirmation is asked before sending):"));
+    add(Plain, tr("  ・まず、検出した星の位置 (画像の中の座標の一覧) と画像の大きさ。", "  - First, the detected star positions (a list of coordinates in the image) and the image size."));
+    add(Plain, tr("    目標の方向や画素スケールが分かっていれば、探す範囲の手がかりも送ります。", "    If the target direction or pixel scale is known, hints for the search range are sent too."));
+    add(Plain, tr("  ・星の位置だけで解けなければ、画像ファイルそのもの (ファイル名も) を送ります。", "  - If the star positions alone do not solve it, the image file itself (with its file name) is sent."));
+    add(Plain, tr("どちらも「公開しない」の指定 (publicly_visible = n) を付けて送ります。", "Both are sent with the \"do not make public\" setting (publicly_visible = n)."));
+    add(Bold, tr("ただし、nova.astrometry.net に送ったものは第三者に見られることがあります", "Note, however, that what you send to nova.astrometry.net may be seen by third parties"));
+    add(Plain, tr("(nova の仕組み上、一覧や画像ファイルからは完全には隠れない場合があります)。", "(because of how nova works, it may not be completely hidden from listings or the image file)."));
+    add(Plain, tr("  ・nova のトップや画像の一覧、送ったものの詳細ページには出ません。", "  - It does not appear on nova's front page, image listings, or the detail page of what you sent."));
+    add(Plain, tr("  ・nova の検索ページ・利用者のページには、送った時刻と API キーの持ち主のアカウント名が出ます。", "  - nova's search page and user pages show the time sent and the account name of the API key's owner."));
+    add(Plain, tr("  ・番号が分かれば、解いた位置と向き・送った星の座標・星を点で描いた絵が見えます。", "  - Anyone who knows the job number can see the solved position and orientation, the star coordinates sent, and a picture of the stars as dots."));
+    add(Plain, tr("星の位置だけで解けたときは、写真そのものは送りません。", "When the star positions alone are enough, the photo itself is not sent."));
+    add(Plain, tr("送りたくないときは、「方法」を「オフラインのみ」にするか、API キーの欄を空にしてください。", "If you do not want to send anything, set Method to \"Offline only\" or empty the API key field."));
+    add(Muted, tr("キーは設定 (下の置き場所の gui.json) に覚えます。", "The key is stored in the settings (gui.json in the folder below)."));
     add(Plain, "");
-    add(Head, "天体名はオフラインでも使えます (2 回目から)");
-    add(Plain, "天体名から座標を調べるにはネットが要りますが、一度調べた名前は");
-    add(Plain, "この PC に記憶されます。自宅で一度実行しておけば、山の中でも");
-    add(Plain, "同じ目標なら名前のまま使えます。");
-    add(Plain, "[準備] タブで「クロスマッチ表」(Gaia DR4) を入れておくと、");
-    add(Plain, "HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号は、初めてでも");
-    add(Plain, "ネットなしで検索できます。");
-    add(Plain, "IAU が承認した星の固有名 (Sirius・Vega など。表記の揺れはそろえます) は、");
-    add(Plain, "クロスマッチ表が無くても、初めての名前をネットなしで使えます (一覧の座標を使います)。");
-    add(Plain, "それ以外の初めての目標をオフラインで扱うときは、赤経・赤緯を直接入れてください。");
+    add(Head, tr("天体名はオフラインでも使えます (2 回目から)", "Star names work offline too (from the second time)"));
+    add(Plain, tr("天体名から座標を調べるにはネットが要りますが、一度調べた名前は", "Looking up coordinates from a star name needs the internet, but a name"));
+    add(Plain, tr("この PC に記憶されます。自宅で一度実行しておけば、山の中でも", "you have looked up once is remembered on this PC. If you run it once at home,"));
+    add(Plain, tr("同じ目標なら名前のまま使えます。", "you can use the same target by name even in the mountains."));
+    add(Plain, tr("[準備] タブで「クロスマッチ表」(Gaia DR4) を入れておくと、", "If you install the \"crossmatch table\" (Gaia DR4) on the [Setup] tab,"));
+    add(Plain, tr("HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号は、初めてでも", "catalog numbers of HIP, TYC, UCAC4, SAO, XZ and ZC can be looked up"));
+    add(Plain, tr("ネットなしで検索できます。", "without internet, even the first time."));
+    add(Plain, tr("IAU が承認した星の固有名 (Sirius・Vega など。表記の揺れはそろえます) は、", "Proper names of stars approved by the IAU (Sirius, Vega, etc.; spelling variants are normalized)"));
+    add(Plain, tr("クロスマッチ表が無くても、初めての名前をネットなしで使えます (一覧の座標を使います)。", "can be used for the first time without internet even without the crossmatch table (coordinates from the built-in list are used)."));
+    add(Plain, tr("それ以外の初めての目標をオフラインで扱うときは、赤経・赤緯を直接入れてください。", "For any other first-time target offline, enter RA and Dec directly."));
     add(Plain, "");
-    add(Head, "困ったとき");
-    add(Plain, "・星が少ないと解けません。露出を伸ばすか、複数枚を重ねてください。");
-    add(Plain, "・オフラインで解けないときは、[準備] タブの「解ける画角」を見て、");
-    add(Plain, "  その画角のスケールが入っているか確かめてください。");
-    add(Plain, "・焦点距離を入れると、探す範囲が狭まって速く確実になります。");
-    add(Plain, "・解析が長引いたら「中止」を押してください。数秒で止まります。");
+    add(Head, tr("困ったとき", "Troubleshooting"));
+    add(Plain, tr("・星が少ないと解けません。露出を伸ばすか、複数枚を重ねてください。", "- With too few stars it cannot be solved. Expose longer or stack several frames."));
+    add(Plain, tr("・オフラインで解けないときは、[準備] タブの「解ける画角」を見て、", "- If offline solving fails, check \"Solvable field\" on the [Setup] tab"));
+    add(Plain, tr("  その画角のスケールが入っているか確かめてください。", "  and make sure the scale for that field of view is installed."));
+    add(Plain, tr("・焦点距離を入れると、探す範囲が狭まって速く確実になります。", "- Entering the focal length narrows the search, making it faster and more reliable."));
+    add(Plain, tr("・解析が長引いたら「中止」を押してください。数秒で止まります。", "- If the analysis takes too long, press \"Stop\". It stops within a few seconds."));
     add(Plain, "");
-    add(Head, "設定と記憶の置き場所");
-    add(Plain, "設定 (目標・焦点距離・配色・API キー) と、覚えた座標・画素スケールは");
-    add(Plain, "この PC の次の場所にあります。");
+    add(Head, tr("設定と記憶の置き場所", "Where settings and memory are stored"));
+    add(Plain, tr("設定 (目標・焦点距離・配色・API キー) と、覚えた座標・画素スケールは", "Settings (target, focal length, colors, API key) and remembered coordinates and pixel scales"));
+    add(Plain, tr("この PC の次の場所にあります。", "are in the following folder on this PC."));
     add(Plain, "");
     add(Bold, &format!("    {}", settings_dir().display()));
     add(Plain, "");
-    add(Plain, "エクスプローラーのアドレス欄にそのまま貼り付けると開きます。");
-    add(Plain, "(AppData は隠しフォルダーなので、たどっても出てきません)");
-    add(Plain, "消しても解析には影響しません。設定が初期状態に戻るだけです。");
+    add(Plain, tr("エクスプローラーのアドレス欄にそのまま貼り付けると開きます。", "Paste it into the File Explorer address bar to open it."));
+    add(Plain, tr("(AppData は隠しフォルダーなので、たどっても出てきません)", "(AppData is a hidden folder, so you will not find it by browsing)"));
+    add(Plain, tr("消しても解析には影響しません。設定が初期状態に戻るだけです。", "Deleting it does not affect analysis. Settings simply return to their defaults."));
     add(Plain, "");
-    add(Head, "新しいバージョンに入れ替える / やめる");
-    add(Plain, "上の「更新を確認」→「更新する」で入れ替えられます。");
-    add(Plain, "手で入れ替えるなら、新しい zahyou.exe を古いものに上書きするだけです。");
-    add(Plain, "設定も覚えた座標も引き継がれ、インデックスファイルはそのままで構いません。");
-    add(Plain, "v6 から入れ替えたときに横に残る zahyou.exe.bak (v6 の exe、約 102 MB) は、");
-    add(Plain, "このバージョンが動いたら消してかまいません。");
-    add(Plain, "v6 までに WSL へ入れた astrometry.net は、もう使いません。");
-    add(Plain, "要らなければマニュアル 9 章の手順で消せます。");
-    add(Plain, "やめるときは、zahyou.exe と上の置き場所を消してください。");
-    add(Plain, "インデックスファイル (C:\\AstrometryData) は、使わないならフォルダーごと消せます。");
+    add(Head, tr("新しいバージョンに入れ替える / やめる", "Updating to a new version / uninstalling"));
+    add(Plain, tr("上の「更新を確認」→「更新する」で入れ替えられます。", "Use \"Check for updates\" -> \"Update\" above to replace it."));
+    add(Plain, tr("手で入れ替えるなら、新しい zahyou.exe を古いものに上書きするだけです。", "To replace it by hand, just overwrite the old zahyou.exe with the new one."));
+    add(Plain, tr("設定も覚えた座標も引き継がれ、インデックスファイルはそのままで構いません。", "Settings and remembered coordinates carry over, and the index files can stay as they are."));
+    add(Plain, tr("v6 から入れ替えたときに横に残る zahyou.exe.bak (v6 の exe、約 102 MB) は、", "The zahyou.exe.bak left beside it when you update from v6 (the v6 exe, about 102 MB)"));
+    add(Plain, tr("このバージョンが動いたら消してかまいません。", "can be deleted once this version runs."));
+    add(Plain, tr("v6 までに WSL へ入れた astrometry.net は、もう使いません。", "The astrometry.net you installed in WSL for v6 and earlier is no longer used."));
+    add(Plain, tr("要らなければマニュアル 9 章の手順で消せます。", "If you do not need it, you can remove it by following chapter 9 of the manual."));
+    add(Plain, tr("やめるときは、zahyou.exe と上の置き場所を消してください。", "To uninstall, delete zahyou.exe and the folder above."));
+    add(Plain, tr("インデックスファイル (C:\\AstrometryData) は、使わないならフォルダーごと消せます。", "If you no longer use the index files (C:\\AstrometryData), you can delete the whole folder."));
     // β版の間だけ(正式版に上げれば出なくなる)。v7 のβ版のときの文。次のメジャーバージョンのβ版を出すときは書き直す
     // (テスト beta_版の間だけ更新の扱いを説明する がメジャーバージョンの食い違いで失敗する。docs/release-v7.md 2 節)
     if zahyou_net::update::prerelease_label(APP_VER).is_some() {
-        add(Muted, "このバージョンは v7 のβ版です。上の「更新を確認」は、GitHub の Releases から");
-        add(Muted, "次のβ版と v7 の正式版を探します。β版は v6 の「更新を確認」には出てきません。");
-        add(Muted, "v6 に戻すときは、v6 の zahyou.exe を上書きしてください (API キーの欄の値は v6 では使いません)。");
+        add(Muted, tr("このバージョンは v7 のβ版です。上の「更新を確認」は、GitHub の Releases から", "This version is a v7 beta. \"Check for updates\" above looks in GitHub Releases for"));
+        add(Muted, tr("次のβ版と v7 の正式版を探します。β版は v6 の「更新を確認」には出てきません。", "the next beta and the v7 release. Betas do not show up in v6's \"Check for updates\"."));
+        add(Muted, tr("v6 に戻すときは、v6 の zahyou.exe を上書きしてください (API キーの欄の値は v6 では使いません)。", "To go back to v6, overwrite it with v6's zahyou.exe (v6 does not use the value in the API key field)."));
     }
     add(Plain, "");
-    add(Head, "ライセンス");
-    add(Plain, "zahyou 自身は MIT ライセンスです。自由に使って、書き換えて、");
-    add(Plain, "配ってかまいません。著作権表示だけ残してください。");
-    add(Muted, "星の並びから向きを割り出す解き方は、Lang et al. (2010, AJ 139, 1782) の");
-    add(Muted, "論文をもとに zahyou 用に自前で書き直したものです。");
-    add(Muted, "astrometry.net のプログラム (コード) は含んでいません。");
-    add(Muted, "インデックスファイルは Tycho-2 と Gaia DR2 から作られたもので、");
-    add(Muted, "この exe には同梱していません ([準備] タブが配布元からダウンロードします)。");
-    add(Muted, "Gaia のデータは CC BY-NC 3.0 IGO です (商用利用には ESA の許可が要ります)。");
-    add(Muted, "この exe には Rust のライブラリと、画面の既定の書体 (Hack・Ubuntu・Noto Emoji ほか) が");
-    add(Muted, "入っています。どれも MIT・Apache-2.0・BSD・SIL OFL などの許容型で、GPL・LGPL・MPL のものは含みません。");
-    add(Muted, "(リンクのときに入る GCC の実行時ライブラリは、GPL に「実行時ライブラリ例外」が付いたもので、");
-    add(Muted, " exe の配り方には制限がかかりません。)");
-    add(Muted, "一覧と各ライセンスの本文は、下の「同梱しているソフトウェアの表示」を開くと読めます。");
+    add(Head, tr("ライセンス", "License"));
+    add(Plain, tr("zahyou 自身は MIT ライセンスです。自由に使って、書き換えて、", "zahyou itself is under the MIT License. You may use, modify,"));
+    add(Plain, tr("配ってかまいません。著作権表示だけ残してください。", "and redistribute it freely; just keep the copyright notice."));
+    add(Muted, tr("星の並びから向きを割り出す解き方は、Lang et al. (2010, AJ 139, 1782) の", "The method of finding orientation from the star pattern is our own rewrite for zahyou"));
+    add(Muted, tr("論文をもとに zahyou 用に自前で書き直したものです。", "based on the paper by Lang et al. (2010, AJ 139, 1782)."));
+    add(Muted, tr("astrometry.net のプログラム (コード) は含んでいません。", "It does not include any astrometry.net program code."));
+    add(Muted, tr("インデックスファイルは Tycho-2 と Gaia DR2 から作られたもので、", "The index files are built from Tycho-2 and Gaia DR2,"));
+    add(Muted, tr("この exe には同梱していません ([準備] タブが配布元からダウンロードします)。", "and are not bundled with this exe (the [Setup] tab downloads them from the distribution site)."));
+    add(Muted, tr("Gaia のデータは CC BY-NC 3.0 IGO です (商用利用には ESA の許可が要ります)。", "Gaia data is CC BY-NC 3.0 IGO (commercial use requires ESA's permission)."));
+    add(Muted, tr("この exe には Rust のライブラリと、画面の既定の書体 (Hack・Ubuntu・Noto Emoji ほか) が", "This exe contains Rust libraries and the default screen fonts (Hack, Ubuntu, Noto Emoji, etc.)."));
+    add(Muted, tr("入っています。どれも MIT・Apache-2.0・BSD・SIL OFL などの許容型で、GPL・LGPL・MPL のものは含みません。", "All are under permissive licenses such as MIT, Apache-2.0, BSD and SIL OFL; none are GPL, LGPL or MPL."));
+    add(Muted, tr("(リンクのときに入る GCC の実行時ライブラリは、GPL に「実行時ライブラリ例外」が付いたもので、", "(The GCC runtime library included at link time is GPL with the \"runtime library exception\","));
+    add(Muted, tr(" exe の配り方には制限がかかりません。)", " which places no restrictions on how the exe is distributed.)"));
+    add(Muted, tr("一覧と各ライセンスの本文は、下の「同梱しているソフトウェアの表示」を開くと読めます。", "The list and the full text of each license can be read by opening \"Bundled software notices\" below."));
     add(Notices, "");
     add(Plain, "");
-    add(Muted, &format!("{APP_NAME} {APP_VER}   Rust で書き直した版です (画面は egui)。"));
+    add(Muted, &trf!("{APP_NAME} {APP_VER}   Rust で書き直した版です (画面は egui)。", "{APP_NAME} {APP_VER}   Rewritten in Rust (GUI built with egui)."));
     v
 }
 
@@ -267,17 +268,17 @@ impl ZahyouApp {
         let th = self.th;
         // --- 更新 ---------------------------------------------------------------
         let frame_rect = ui.max_rect();
-        let (placed, grect) = widgets::group(ui, th, "更新", |ui| {
+        let (placed, grect) = widgets::group(ui, th, tr("更新", "Update"), |ui| {
             let mut placed = Vec::new();
             ui.horizontal(|ui| {
-                widgets::head(ui, th, &format!("いまのバージョン: {APP_NAME} {APP_VER}{}", crate::prerelease_suffix()));
+                widgets::head(ui, th, &trf!("いまのバージョン: {APP_NAME} {APP_VER}{}", "Current version: {APP_NAME} {APP_VER}{}", crate::prerelease_suffix()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let b = ui.add_enabled(self.update_can_apply && !self.busy, egui::Button::new("更新する"));
+                    let b = ui.add_enabled(self.update_can_apply && !self.busy, egui::Button::new(tr("更新する", "Update")));
                     if b.clicked() {
                         self.request(Action::ApplyUpdate);
                     }
                     placed.push(("更新する".to_string(), b.rect));
-                    let b = ui.button("更新を確認");
+                    let b = ui.button(tr("更新を確認", "Check for updates"));
                     if b.clicked() {
                         self.request(Action::CheckUpdate);
                     }
@@ -287,7 +288,7 @@ impl ZahyouApp {
             if !self.update_msg.is_empty() {
                 widgets::muted(ui, th, &self.update_msg);
             }
-            let c = ui.checkbox(&mut self.s.update_auto, "起動したときに確認する（GitHub に問い合わせます）");
+            let c = ui.checkbox(&mut self.s.update_auto, tr("起動したときに確認する（GitHub に問い合わせます）", "Check at startup (queries GitHub)"));
             if c.changed() {
                 self.save_settings();
             }

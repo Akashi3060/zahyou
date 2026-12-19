@@ -13,6 +13,7 @@
 //! - COMPRESSED_DATA が空の行は GZIP_COMPRESSED_DATA 列(量子化できなかったタイルを浮動小数のまま gzip)を使う。
 //! - 返すのは展開した配列(ZBITPIX の型)と、astropy と同じく画像のヘッダーに戻したカード。
 
+use zahyou_i18n::tr;
 use std::io::Read;
 use std::sync::OnceLock;
 
@@ -63,9 +64,9 @@ fn parse_tform(t: &str) -> Result<(usize, u8, u8), String> {
         std::str::from_utf8(&t[..digits])
             .ok()
             .and_then(|s| s.parse::<usize>().ok())
-            .ok_or("TFORM の繰り返しが不正です")?
+            .ok_or(tr("TFORM の繰り返しが不正です", "Invalid TFORM repeat count"))?
     };
-    let code = *t.get(digits).ok_or("TFORM に型がありません")?;
+    let code = *t.get(digits).ok_or(tr("TFORM に型がありません", "TFORM has no type"))?;
     let code = code.to_ascii_uppercase();
     let elem = if code == b'P' || code == b'Q' {
         t.get(digits + 1).map(|c| c.to_ascii_uppercase()).unwrap_or(b'B')
@@ -78,24 +79,24 @@ fn parse_tform(t: &str) -> Result<(usize, u8, u8), String> {
 fn columns(cards: &[Card], naxis1: usize) -> Result<Vec<Column>, String> {
     let tfields = get_int(cards, "TFIELDS")?.unwrap_or(0);
     if !(0..=999).contains(&tfields) {
-        return Err(format!("TFIELDS が範囲外です: {tfields}"));
+        return Err(zahyou_i18n::trf!("TFIELDS が範囲外です: {tfields}", "TFIELDS is out of range: {tfields}"));
     }
     let mut cols = Vec::new();
     let mut off = 0usize;
     for i in 1..=tfields {
-        let tform = get_str(cards, &format!("TFORM{i}")).ok_or_else(|| format!("TFORM{i} がありません"))?;
+        let tform = get_str(cards, &format!("TFORM{i}")).ok_or_else(|| zahyou_i18n::trf!("TFORM{i} がありません", "TFORM{i} is missing"))?;
         let name = get_str(cards, &format!("TTYPE{i}")).unwrap_or("").trim().to_ascii_uppercase();
         let (repeat, code, elem) = parse_tform(tform)?;
         let width = if code == b'X' {
             repeat.div_ceil(8)
         } else {
-            tform_width(code).ok_or_else(|| format!("TFORM{i} の型が不正です: {tform}"))?.saturating_mul(repeat)
+            tform_width(code).ok_or_else(|| zahyou_i18n::trf!("TFORM{i} の型が不正です: {tform}", "Invalid type in TFORM{i}: {tform}"))?.saturating_mul(repeat)
         };
         cols.push(Column { name, offset: off, code, elem });
         off = off.saturating_add(width);
     }
     if off > naxis1 {
-        return Err(format!("表の列の幅の和 {off} が NAXIS1 = {naxis1} を超えています"));
+        return Err(zahyou_i18n::trf!("表の列の幅の和 {off} が NAXIS1 = {naxis1} を超えています", "Total column width {off} exceeds NAXIS1 = {naxis1}"));
     }
     Ok(cols)
 }
@@ -130,12 +131,12 @@ fn image_header(cards: &[Card]) -> Result<Vec<Card>, String> {
         let x = get_str(cards, "ZTENSION").unwrap_or("IMAGE").to_string();
         out.push(Card::new("XTENSION", CardValue::Str(x), "Image extension"));
     }
-    let zbitpix = get_int(cards, "ZBITPIX")?.ok_or("ZBITPIX がありません")?;
+    let zbitpix = get_int(cards, "ZBITPIX")?.ok_or(tr("ZBITPIX がありません", "ZBITPIX is missing"))?;
     out.push(Card::new("BITPIX", CardValue::Int(zbitpix), "array data type"));
-    let znaxis = get_int(cards, "ZNAXIS")?.ok_or("ZNAXIS がありません")?;
+    let znaxis = get_int(cards, "ZNAXIS")?.ok_or(tr("ZNAXIS がありません", "ZNAXIS is missing"))?;
     out.push(Card::new("NAXIS", CardValue::Int(znaxis), "number of array dimensions"));
     for i in 1..=znaxis.clamp(0, 999) {
-        let n = get_int(cards, &format!("ZNAXIS{i}"))?.ok_or_else(|| format!("ZNAXIS{i} がありません"))?;
+        let n = get_int(cards, &format!("ZNAXIS{i}"))?.ok_or_else(|| zahyou_i18n::trf!("ZNAXIS{i} がありません", "ZNAXIS{i} is missing"))?;
         out.push(Card::new(&format!("NAXIS{i}"), CardValue::Int(n), ""));
     }
     if primary {
@@ -169,21 +170,21 @@ pub(crate) fn rice_decode(c: &[u8], nx: usize, nblock: usize, bytepix: usize) ->
         1 => (3, 6, 8),
         2 => (4, 14, 16),
         4 => (5, 25, 32),
-        _ => return Err(format!("RICE_1 の BYTEPIX = {bytepix} には対応していません")),
+        _ => return Err(zahyou_i18n::trf!("RICE_1 の BYTEPIX = {bytepix} には対応していません", "RICE_1 BYTEPIX = {bytepix} is not supported")),
     };
     if nblock == 0 {
-        return Err("RICE_1 の BLOCKSIZE が 0 です".into());
+        return Err(tr("RICE_1 の BLOCKSIZE が 0 です", "RICE_1 BLOCKSIZE is 0").into());
     }
     let mask: u32 = if bytepix == 4 { u32::MAX } else { (1u32 << (8 * bytepix)) - 1 };
     if c.len() < bytepix {
-        return Err("RICE_1 の圧縮データが短すぎます".into());
+        return Err(tr("RICE_1 の圧縮データが短すぎます", "RICE_1 compressed data is too short").into());
     }
     let mut lastpix: u32 = 0;
     for &b in &c[..bytepix] {
         lastpix = (lastpix << 8) | b as u32;
     }
     let mut p = bytepix;
-    let short = || "RICE_1 の圧縮データが途中で切れています".to_string();
+    let short = || tr("RICE_1 の圧縮データが途中で切れています", "RICE_1 compressed data is truncated").to_string();
     macro_rules! next {
         () => {{
             let v = *c.get(p).ok_or_else(short)? as u32;
@@ -192,7 +193,7 @@ pub(crate) fn rice_decode(c: &[u8], nx: usize, nblock: usize, bytepix: usize) ->
         }};
     }
     let mut out: Vec<i64> = Vec::new();
-    out.try_reserve_exact(nx).map_err(|_| "タイルが大きすぎてメモリに載りません".to_string())?;
+    out.try_reserve_exact(nx).map_err(|_| tr("タイルが大きすぎてメモリに載りません", "Tile is too large to fit in memory").to_string())?;
     let to_i64 = |v: u32| -> i64 {
         match bytepix {
             1 => v as u8 as i64,
@@ -249,7 +250,7 @@ pub(crate) fn rice_decode(c: &[u8], nx: usize, nblock: usize, bytepix: usize) ->
                 let nzero = nbits - (32 - b.leading_zeros()) as i32;
                 nbits -= nzero + 1;
                 if !(0..32).contains(&nbits) {
-                    return Err("RICE_1 の圧縮データが壊れています".into());
+                    return Err(tr("RICE_1 の圧縮データが壊れています", "RICE_1 compressed data is corrupt").into());
                 }
                 b ^= 1u32 << nbits;
                 nbits -= fs;
@@ -258,7 +259,7 @@ pub(crate) fn rice_decode(c: &[u8], nx: usize, nblock: usize, bytepix: usize) ->
                     nbits += 8;
                 }
                 if nbits >= 32 {
-                    return Err("RICE_1 の圧縮データが壊れています".into());
+                    return Err(tr("RICE_1 の圧縮データが壊れています", "RICE_1 compressed data is corrupt").into());
                 }
                 let d0 = ((nzero as u32).wrapping_shl(fs as u32)) | (b >> nbits);
                 b &= (1u32 << nbits) - 1;
@@ -278,9 +279,9 @@ pub(crate) fn rice_decode(c: &[u8], nx: usize, nblock: usize, bytepix: usize) ->
 fn gunzip(c: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     let mut d = MultiGzDecoder::new(c).take(limit as u64 + 1);
     let mut out = Vec::new();
-    d.read_to_end(&mut out).map_err(|e| format!("タイルの gzip を展開できません: {e}"))?;
+    d.read_to_end(&mut out).map_err(|e| zahyou_i18n::trf!("タイルの gzip を展開できません: {e}", "Cannot decompress tile gzip: {e}"))?;
     if out.len() > limit {
-        return Err("タイルの gzip を展開した中身が大きすぎます".into());
+        return Err(tr("タイルの gzip を展開した中身が大きすぎます", "Decompressed tile gzip data is too large").into());
     }
     Ok(out)
 }
@@ -319,7 +320,7 @@ fn finalize_bytes(buf: &[u8], tile_size: usize, bitpix: i64, lossless: bool) -> 
     if n == tile_size {
         return Ok((TileVals::U8(buf.to_vec()), 1));
     }
-    Err(format!("タイルを展開した大きさ {n} バイトが画素数 {tile_size} と合いません"))
+    Err(zahyou_i18n::trf!("タイルを展開した大きさ {n} バイトが画素数 {tile_size} と合いません", "Decompressed tile size {n} bytes does not match the pixel count {tile_size}"))
 }
 
 // -------------------------------------------------------- 量子化の乱数 ---
@@ -393,7 +394,7 @@ fn unquantize(
         return Ok((0..n).map(|i| get(i) * scale + zero).collect());
     }
     if !matches!(itemsize, 1 | 2 | 4) || matches!(q, TileVals::F(_)) {
-        return Err("量子化された整数の型が不正です".into());
+        return Err(tr("量子化された整数の型が不正です", "Invalid quantized integer type").into());
     }
     let r = randoms();
     let mut iseed = (row - 1).rem_euclid(N_RANDOM) as usize;
@@ -431,30 +432,30 @@ fn read_desc(row: &[u8], col: &Column) -> Result<(u64, u64), String> {
     let o = col.offset;
     match col.code {
         b'P' => {
-            let r = row.get(o..o + 8).ok_or("表の行が短すぎます")?;
+            let r = row.get(o..o + 8).ok_or(tr("表の行が短すぎます", "Table row is too short"))?;
             let n = i32::from_be_bytes([r[0], r[1], r[2], r[3]]);
             let off = i32::from_be_bytes([r[4], r[5], r[6], r[7]]);
             if n < 0 || off < 0 {
-                return Err("可変長配列の記述子が負です".into());
+                return Err(tr("可変長配列の記述子が負です", "Variable-length array descriptor is negative").into());
             }
             Ok((n as u64, off as u64))
         }
         b'Q' => {
-            let r = row.get(o..o + 16).ok_or("表の行が短すぎます")?;
+            let r = row.get(o..o + 16).ok_or(tr("表の行が短すぎます", "Table row is too short"))?;
             let n = i64::from_be_bytes([r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]]);
             let off = i64::from_be_bytes([r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15]]);
             if n < 0 || off < 0 {
-                return Err("可変長配列の記述子が負です".into());
+                return Err(tr("可変長配列の記述子が負です", "Variable-length array descriptor is negative").into());
             }
             Ok((n as u64, off as u64))
         }
-        _ => Err(format!("{} 列が可変長配列ではありません", col.name)),
+        _ => Err(zahyou_i18n::trf!("{} 列が可変長配列ではありません", "Column {} is not a variable-length array", col.name)),
     }
 }
 
 fn read_num(row: &[u8], col: &Column) -> Result<f64, String> {
     let o = col.offset;
-    let g = |w: usize| row.get(o..o + w).ok_or_else(|| "表の行が短すぎます".to_string());
+    let g = |w: usize| row.get(o..o + w).ok_or_else(|| tr("表の行が短すぎます", "Table row is too short").to_string());
     Ok(match col.code {
         b'D' => {
             let r = g(8)?;
@@ -477,7 +478,7 @@ fn read_num(row: &[u8], col: &Column) -> Result<f64, String> {
             i64::from_be_bytes([r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]]) as f64
         }
         b'B' => g(1)?[0] as f64,
-        _ => return Err(format!("{} 列の型には対応していません", col.name)),
+        _ => return Err(zahyou_i18n::trf!("{} 列の型には対応していません", "The type of column {} is not supported", col.name)),
     })
 }
 
@@ -497,7 +498,7 @@ fn setting(cards: &[Card], name: &str, default: i64) -> Result<i64, String> {
         if let CardValue::Str(s) = n
             && s.trim().eq_ignore_ascii_case(name)
         {
-            return get_int(cards, &format!("ZVAL{i}"))?.ok_or_else(|| format!("ZVAL{i} がありません"));
+            return get_int(cards, &format!("ZVAL{i}"))?.ok_or_else(|| zahyou_i18n::trf!("ZVAL{i} がありません", "ZVAL{i} is missing"));
         }
     }
     Ok(default)
@@ -525,11 +526,11 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn heap_slice(&self, n: u64, off: u64, esize: u64) -> Result<&[u8], String> {
-        let bytes = n.checked_mul(esize).ok_or("ヒープの大きさが不正です")?;
-        let s = (self.heap as u64).checked_add(off).ok_or("ヒープの位置が不正です")?;
-        let e = s.checked_add(bytes).ok_or("ヒープの位置が不正です")?;
+        let bytes = n.checked_mul(esize).ok_or(tr("ヒープの大きさが不正です", "Invalid heap size"))?;
+        let s = (self.heap as u64).checked_add(off).ok_or(tr("ヒープの位置が不正です", "Invalid heap offset"))?;
+        let e = s.checked_add(bytes).ok_or(tr("ヒープの位置が不正です", "Invalid heap offset"))?;
         if e > self.table.len() as u64 {
-            return Err("タイルの圧縮データがヒープの外を指しています".into());
+            return Err(tr("タイルの圧縮データがヒープの外を指しています", "Tile compressed data points outside the heap").into());
         }
         Ok(&self.table[s as usize..e as usize])
     }
@@ -541,7 +542,7 @@ impl Ctx<'_> {
         let limit = tile_size.saturating_mul(8).max(1);
         if n == 0 {
             // 量子化できなかったタイル: 浮動小数のまま gzip
-            let col = self.c_gzip.as_ref().ok_or("COMPRESSED_DATA が空で GZIP_COMPRESSED_DATA 列もありません")?;
+            let col = self.c_gzip.as_ref().ok_or(tr("COMPRESSED_DATA が空で GZIP_COMPRESSED_DATA 列もありません", "COMPRESSED_DATA is empty and there is no GZIP_COMPRESSED_DATA column"))?;
             let (gn, goff) = read_desc(rb, col)?;
             let c = self.heap_slice(gn, goff, elem_size(col.elem))?;
             return Ok(finalize_bytes(&gunzip(c, limit)?, tile_size, self.zbitpix, true)?.0);
@@ -552,7 +553,7 @@ impl Ctx<'_> {
         let (mut vals, itemsize) = match self.cmp.as_str() {
             "RICE_1" | "RICE_ONE" => {
                 if self.c_data.elem != b'B' {
-                    return Err("RICE_1 の圧縮データの型が 1PB ではありません".into());
+                    return Err(tr("RICE_1 の圧縮データの型が 1PB ではありません", "RICE_1 compressed data type is not 1PB").into());
                 }
                 (TileVals::I(rice_decode(c, tile_size, self.blocksize, self.bytepix)?), self.bytepix)
             }
@@ -561,7 +562,7 @@ impl Ctx<'_> {
                 let raw = gunzip(c, limit)?;
                 let item = raw.len().checked_div(tile_size).unwrap_or(0);
                 if item == 0 || raw.len() % item != 0 {
-                    return Err("GZIP_2 のタイルの大きさが画素数と合いません".into());
+                    return Err(tr("GZIP_2 のタイルの大きさが画素数と合いません", "GZIP_2 tile size does not match the pixel count").into());
                 }
                 // 並べ替えを戻す: 上位バイトの列 → 画素ごとのバイト
                 let m = raw.len() / item;
@@ -575,15 +576,16 @@ impl Ctx<'_> {
             }
             "NOCOMPRESS" => finalize_bytes(c, tile_size, self.zbitpix, lossless)?,
             "PLIO_1" | "HCOMPRESS_1" => {
-                return Err(format!(
+                return Err(zahyou_i18n::trf!(
                     "タイル圧縮 {} には対応していません (RICE_1・GZIP_1・GZIP_2・NOCOMPRESS のみ)",
+                    "Tile compression {} is not supported (only RICE_1, GZIP_1, GZIP_2 and NOCOMPRESS)",
                     self.cmp
                 ));
             }
-            other => return Err(format!("タイル圧縮の方式 '{other}' を知りません")),
+            other => return Err(zahyou_i18n::trf!("タイル圧縮の方式 '{other}' を知りません", "Unknown tile compression method '{other}'")),
         };
         if vals.len() != tile_size {
-            return Err(format!("タイルの画素数 {} が {tile_size} と合いません", vals.len()));
+            return Err(zahyou_i18n::trf!("タイルの画素数 {} が {tile_size} と合いません", "Tile pixel count {} does not match {tile_size}", vals.len()));
         }
         let zblank: Option<i64> = match &self.c_blank {
             Some(col) => Some(read_num(rb, col)? as i64),
@@ -591,13 +593,13 @@ impl Ctx<'_> {
         };
         let blank_mask: Option<Vec<bool>> = zblank.map(|z| (0..vals.len()).map(|i| vals.eq_num(i, z)).collect());
         if self.quantized {
-            let scale = read_num(rb, self.c_scale.as_ref().ok_or("ZSCALE 列がありません")?)?;
+            let scale = read_num(rb, self.c_scale.as_ref().ok_or(tr("ZSCALE 列がありません", "ZSCALE column is missing"))?)?;
             let zero = match &self.c_zero {
                 Some(c) => read_num(rb, c)?,
-                None => return Err("ZZERO 列がありません".into()),
+                None => return Err(tr("ZZERO 列がありません", "ZZERO column is missing").into()),
             };
             if self.zbitpix > 0 {
-                return Err("量子化された画像の ZBITPIX が -32・-64 ではありません".into());
+                return Err(tr("量子化された画像の ZBITPIX が -32・-64 ではありません", "ZBITPIX of the quantized image is not -32 or -64").into());
             }
             let row_seed = if self.dither != -1 { row as i64 + self.dither_seed } else { 0 };
             vals = TileVals::F(unquantize(&vals, itemsize, row_seed, scale, zero, self.dither, self.zbitpix == -32)?);
@@ -692,32 +694,32 @@ pub(crate) fn decompress(src: &mut Src, hdu: &Hdu) -> Result<(MemArray, Vec<Card
     let naxis1 = get_int(cards, "NAXIS1")?.unwrap_or(0);
     let naxis2 = get_int(cards, "NAXIS2")?.unwrap_or(0);
     if naxis1 < 0 || naxis2 < 0 {
-        return Err("表の NAXIS1・NAXIS2 が負です".into());
+        return Err(tr("表の NAXIS1・NAXIS2 が負です", "Table NAXIS1 or NAXIS2 is negative").into());
     }
     let (naxis1, naxis2) = (naxis1 as usize, naxis2 as usize);
     let theap = get_int(cards, "THEAP")?.unwrap_or((naxis1 * naxis2) as i64);
     if theap < 0 {
-        return Err("THEAP が負です".into());
+        return Err(tr("THEAP が負です", "THEAP is negative").into());
     }
     let cols = columns(cards, naxis1)?;
     let find = |n: &str| cols.iter().find(|c| c.name == n).cloned();
-    let c_data = find("COMPRESSED_DATA").ok_or("COMPRESSED_DATA 列がありません")?;
-    let cmp = get_str(cards, "ZCMPTYPE").ok_or("ZCMPTYPE がありません")?.trim().to_string();
-    let zbitpix = get_int(cards, "ZBITPIX")?.ok_or("ZBITPIX がありません")?;
+    let c_data = find("COMPRESSED_DATA").ok_or(tr("COMPRESSED_DATA 列がありません", "COMPRESSED_DATA column is missing"))?;
+    let cmp = get_str(cards, "ZCMPTYPE").ok_or(tr("ZCMPTYPE がありません", "ZCMPTYPE is missing"))?.trim().to_string();
+    let zbitpix = get_int(cards, "ZBITPIX")?.ok_or(tr("ZBITPIX がありません", "ZBITPIX is missing"))?;
     if !matches!(zbitpix, 8 | 16 | 32 | 64 | -32 | -64) {
-        return Err(format!("ZBITPIX が不正です: {zbitpix}"));
+        return Err(zahyou_i18n::trf!("ZBITPIX が不正です: {zbitpix}", "Invalid ZBITPIX: {zbitpix}"));
     }
     // 画像の形(numpy の順)とタイルの形
     let mut shape = crate::fits::axes(cards, "ZNAXIS")?;
     if shape.is_empty() {
-        return Err("ZNAXIS が 0 です".into());
+        return Err(tr("ZNAXIS が 0 です", "ZNAXIS is 0").into());
     }
     let mut tile: Vec<usize> = Vec::with_capacity(shape.len());
     for (i, &n) in shape.iter().enumerate() {
         let d = if i == 0 { n as i64 } else { 1 };
         let t = get_int(cards, &format!("ZTILE{}", i + 1))?.unwrap_or(d);
         if t <= 0 || t > i64::from(i32::MAX) {
-            return Err(format!("ZTILE{} が不正です: {t}", i + 1));
+            return Err(zahyou_i18n::trf!("ZTILE{} が不正です: {t}", "Invalid ZTILE{}: {t}", i + 1));
         }
         tile.push(t as usize);
     }
@@ -725,29 +727,30 @@ pub(crate) fn decompress(src: &mut Src, hdu: &Hdu) -> Result<(MemArray, Vec<Card
     tile.reverse();
     let total: u128 = shape.iter().map(|&a| a as u128).product();
     if total > MAX_PIXELS {
-        return Err(format!("タイル圧縮の画像が大きすぎます ({total} 画素)"));
+        return Err(zahyou_i18n::trf!("タイル圧縮の画像が大きすぎます ({total} 画素)", "Tile-compressed image is too large ({total} pixels)"));
     }
     let total = total as usize;
     let ntiles: Vec<usize> = shape.iter().zip(&tile).map(|(&n, &t)| n.div_ceil(t)).collect();
     let n_tiles: usize = ntiles.iter().product();
     if total > 0 && n_tiles > naxis2 {
-        return Err(format!("表の行の数 {naxis2} がタイルの数 {n_tiles} より少ない"));
+        return Err(zahyou_i18n::trf!("表の行の数 {naxis2} がタイルの数 {n_tiles} より少ない", "Table has fewer rows ({naxis2}) than tiles ({n_tiles})"));
     }
     // 表とヒープを読む
     let need = hdu.data_len;
     if need > src.len().saturating_sub(hdu.data_start) {
-        return Err(format!(
+        return Err(zahyou_i18n::trf!(
             "FITS のデータが途中で切れています (圧縮 HDU[{}] に {need} バイト要るところ、{} バイトしかありません)",
+            "FITS data is truncated (compressed HDU[{}] needs {need} bytes but only {} are available)",
             hdu.index,
             src.len().saturating_sub(hdu.data_start)
         ));
     }
     let mut table = Vec::new();
-    table.try_reserve_exact(need as usize).map_err(|_| "圧縮データが大きすぎてメモリに載りません".to_string())?;
+    table.try_reserve_exact(need as usize).map_err(|_| tr("圧縮データが大きすぎてメモリに載りません", "Compressed data is too large to fit in memory").to_string())?;
     table.resize(need as usize, 0u8);
     src.read_at(hdu.data_start, &mut table)?;
     if naxis1.checked_mul(naxis2).is_none_or(|t| t > table.len()) {
-        return Err("表の大きさがデータより大きい".into());
+        return Err(tr("表の大きさがデータより大きい", "Table size is larger than the data").into());
     }
     let dither = match get_str(cards, "ZQUANTIZ").map(|s| s.trim().to_ascii_uppercase()) {
         None => -1,
@@ -756,13 +759,13 @@ pub(crate) fn decompress(src: &mut Src, hdu: &Hdu) -> Result<(MemArray, Vec<Card
             "NO_DITHER" => -1,
             "SUBTRACTIVE_DITHER_1" => 1,
             "SUBTRACTIVE_DITHER_2" => 2,
-            other => return Err(format!("ZQUANTIZ '{other}' を知りません")),
+            other => return Err(zahyou_i18n::trf!("ZQUANTIZ '{other}' を知りません", "Unknown ZQUANTIZ '{other}'")),
         },
     };
     let blocksize = setting(cards, "BLOCKSIZE", 32)?;
     let bytepix = setting(cards, "BYTEPIX", 4)?;
     if blocksize <= 0 || !(1..=8).contains(&bytepix) {
-        return Err("RICE_1 の BLOCKSIZE・BYTEPIX が不正です".into());
+        return Err(tr("RICE_1 の BLOCKSIZE・BYTEPIX が不正です", "Invalid RICE_1 BLOCKSIZE or BYTEPIX").into());
     }
     let zblank_header = match get(cards, "ZBLANK") {
         Some(_) => get_num(cards, "ZBLANK")?.map(|v| v as i64),
@@ -820,7 +823,7 @@ pub(crate) fn decompress(src: &mut Src, hdu: &Hdu) -> Result<(MemArray, Vec<Card
                 })
                 .collect();
             for (k, r) in decoded.into_iter().enumerate() {
-                let vals = r.map_err(|e| format!("タイル {} を展開できません: {e}", t0 + k))?;
+                let vals = r.map_err(|e| zahyou_i18n::trf!("タイル {} を展開できません: {e}", "Cannot decompress tile {}: {e}", t0 + k))?;
                 let (start, ts) = geom(t0 + k);
                 scatter(&mut out, &shape, &start, &ts, &vals);
             }

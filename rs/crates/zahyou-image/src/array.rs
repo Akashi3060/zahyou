@@ -3,6 +3,7 @@
 //! FITS の整数は BZERO/BSCALE/BLANK によって astropy が型を変える(uint16 に読み替える・float32 に
 //! 直すなど)。取り出す値はその型に丸めた値にする(float32 になる場合は float32 で掛け算・足し算をする)。
 
+use zahyou_i18n::tr;
 use rayon::prelude::*;
 
 /// astropy がデータに付ける型(BZERO/BSCALE/BLANK の扱い)。
@@ -266,14 +267,14 @@ impl ArraySource for MemArray {
     }
     fn read_f32(&mut self, start: usize, out: &mut [f32]) -> Result<(), String> {
         if start + out.len() > self.data.len() {
-            return Err("配列の範囲外を読もうとしました".into());
+            return Err(tr("配列の範囲外を読もうとしました", "Tried to read outside the array").into());
         }
         self.data.fill_f32(&self.scaling, start, out);
         Ok(())
     }
     fn read_f64(&mut self, start: usize, out: &mut [f64]) -> Result<(), String> {
         if start + out.len() > self.data.len() {
-            return Err("配列の範囲外を読もうとしました".into());
+            return Err(tr("配列の範囲外を読もうとしました", "Tried to read outside the array").into());
         }
         self.data.fill_f64(&self.scaling, start, out);
         Ok(())
@@ -303,7 +304,7 @@ pub(crate) fn lum_weights() -> [f32; 3] {
 /// 領域へ添字の順に直接書く。予約が足りているので中で確保し直さない)。中身は `resize` と同じ値。
 pub(crate) fn alloc_filled<T: Clone + Default + Send>(n: usize) -> Result<Vec<T>, String> {
     let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| format!("画像が大きすぎてメモリに載りません ({n} 画素)"))?;
+    v.try_reserve_exact(n).map_err(|_| zahyou_i18n::trf!("画像が大きすぎてメモリに載りません ({n} 画素)", "Image is too large to fit in memory ({n} pixels)"))?;
     v.par_extend(rayon::iter::repeat_n(T::default(), n));
     Ok(v)
 }
@@ -322,7 +323,7 @@ pub(crate) fn luminance_interleaved(
     blk: usize,
 ) -> Result<Vec<f32>, String> {
     let mut out = Vec::new();
-    out.try_reserve_exact(n).map_err(|_| format!("画像が大きすぎてメモリに載りません ({n} 画素)"))?;
+    out.try_reserve_exact(n).map_err(|_| zahyou_i18n::trf!("画像が大きすぎてメモリに載りません ({n} 画素)", "Image is too large to fit in memory ({n} pixels)"))?;
     let blk = blk.max(1);
     let mut tmp = vec![0.0f32; blk.min(n) * ch];
     let mut start = 0;
@@ -383,12 +384,12 @@ pub(crate) fn reduce_to_2d(
                 p0.par_iter_mut().zip(p1.par_iter().zip(p2.par_iter())).for_each(|(a, (&b, &c))| {
                     *a = (w[0] * *a + w[1] * b) + w[2] * c;
                 });
-                return Ok((p0, ny, nx, "カラー 3 面を輝度に合成".to_string()));
+                return Ok((p0, ny, nx, tr("カラー 3 面を輝度に合成", "Combined the 3 color planes into luminance").to_string()));
             }
             if (nx == 3 || nx == 4) && ny > 8 && nz > 8 {
                 // 画素ごとに色が並ぶ (高さ, 幅, 3|4)(カラーの PNG・JPEG・TIFF はここ)
                 let out = luminance_interleaved(src, nz * ny, nx, w, LUM_BLOCK)?;
-                return Ok((out, nz, ny, "カラー 3 面を輝度に合成".to_string()));
+                return Ok((out, nz, ny, tr("カラー 3 面を輝度に合成", "Combined the 3 color planes into luminance").to_string()));
             }
             let used = nz.min(max_frames);
             let plane = ny * nx;
@@ -405,9 +406,9 @@ pub(crate) fn reduce_to_2d(
             drop(buf);
             let d = used as f64;
             let out: Vec<f32> = acc.par_iter().map(|&a| (a / d) as f32).collect();
-            Ok((out, ny, nx, format!("{nz} 枚のキューブのうち先頭 {used} 枚を平均 (SNR 稼ぎ)")))
+            Ok((out, ny, nx, zahyou_i18n::trf!("{nz} 枚のキューブのうち先頭 {used} 枚を平均 (SNR 稼ぎ)", "Averaged the first {used} of {nz} planes in the cube (to raise S/N)")))
         }
-        _ => Err(format!("2 次元画像に変換できない形状です: {}", py_tuple(&shape))),
+        _ => Err(zahyou_i18n::trf!("2 次元画像に変換できない形状です: {}", "Shape cannot be converted to a 2-D image: {}", py_tuple(&shape))),
     }
 }
 

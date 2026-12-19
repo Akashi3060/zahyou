@@ -61,14 +61,29 @@ pub enum PlotError {
 impl fmt::Display for PlotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PlotError::EmptyImage => write!(f, "画像が空です"),
-            PlotError::BadImage(s) => write!(f, "画像が壊れています: {s}"),
-            PlotError::BadWcs(s) => write!(f, "WCS から図を作れません: {s}"),
-            PlotError::TooLarge { width, height } => {
-                write!(f, "北が上の図が大きくなりすぎます({width:.0}×{height:.0} 画素)。WCS がおかしいようです")
+            PlotError::EmptyImage => f.write_str(zahyou_i18n::tr("画像が空です", "The image is empty")),
+            PlotError::BadImage(s) => {
+                write!(f, "{}", zahyou_i18n::trf!("画像が壊れています: {s}", "The image is corrupt: {s}"))
             }
-            PlotError::Font(s) => write!(f, "フォントを読めません: {s}"),
-            PlotError::Render(s) => write!(f, "図を書き出せません: {s}"),
+            PlotError::BadWcs(s) => {
+                write!(f, "{}", zahyou_i18n::trf!("WCS から図を作れません: {s}", "Cannot make a figure from the WCS: {s}"))
+            }
+            PlotError::TooLarge { width, height } => {
+                write!(
+                    f,
+                    "{}",
+                    zahyou_i18n::trf!(
+                        "北が上の図が大きくなりすぎます({width:.0}×{height:.0} 画素)。WCS がおかしいようです",
+                        "The North-up figure is too large ({width:.0}×{height:.0} pixels). The WCS looks wrong"
+                    )
+                )
+            }
+            PlotError::Font(s) => {
+                write!(f, "{}", zahyou_i18n::trf!("フォントを読めません: {s}", "Cannot read the font: {s}"))
+            }
+            PlotError::Render(s) => {
+                write!(f, "{}", zahyou_i18n::trf!("図を書き出せません: {s}", "Cannot write the figure: {s}"))
+            }
         }
     }
 }

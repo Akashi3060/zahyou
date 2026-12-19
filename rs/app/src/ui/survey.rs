@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use zahyou_i18n::{tr, trf};
 use zahyou_net::{human, index_names, parse_index_name, scale_fov};
 
 /// 置き場所の走査の結果(Python の index_state)
@@ -79,11 +80,11 @@ pub fn gaia_table(index_dir: &Path) -> GaiaTable {
 /// 表の 1 行に出す文。(OK か, 文)
 pub fn gaia_row(t: &GaiaTable) -> (Option<bool>, String) {
     match t {
-        GaiaTable::Ok(n) if *n >= 100_000_000 => (Some(true), format!("{:.2} 億個の星", *n as f64 / 1e8)),
-        GaiaTable::Ok(n) => (Some(true), format!("{:.0} 万個の星", *n as f64 / 1e4)),
-        GaiaTable::Missing => (Some(false), "入っていません (無くても解析できます)".into()),
-        GaiaTable::Partial(b) => (Some(false), format!("ダウンロードの途中 ({})", human(*b as f64))),
-        GaiaTable::Broken(_) => (Some(false), "壊れています。ダウンロードし直してください".into()),
+        GaiaTable::Ok(n) if *n >= 100_000_000 => (Some(true), trf!("{:.2} 億個の星", "{:.0} million stars", *n as f64 / 1e6)),
+        GaiaTable::Ok(n) => (Some(true), trf!("{:.0} 万個の星", "{:.0} million stars", *n as f64 / 1e6)),
+        GaiaTable::Missing => (Some(false), tr("入っていません (無くても解析できます)", "Not installed (analysis works without it)").into()),
+        GaiaTable::Partial(b) => (Some(false), trf!("ダウンロードの途中 ({})", "Download in progress ({})", human(*b as f64))),
+        GaiaTable::Broken(_) => (Some(false), tr("壊れています。ダウンロードし直してください", "Corrupted. Please download it again").into()),
     }
 }
 
@@ -142,30 +143,39 @@ pub fn survey(index_dir: &Path) -> Survey {
     let good = idx.files - bad.len();
     let mut notes = Vec::new();
     if !idx.ok {
-        notes.push(format!("{} にインデックスファイル (index-*.fits) がありません。", index_dir.display()));
+        notes.push(trf!(
+            "{} にインデックスファイル (index-*.fits) がありません。",
+            "There are no index files (index-*.fits) in {}.",
+            index_dir.display()
+        ));
     }
     for (s, n) in &idx.partial {
-        notes.push(format!(
+        notes.push(trf!(
             "index-{s} は {} ファイル中 {n} しかありません (ダウンロードを途中で止めたもの)。もう一度ダウンロードすれば続きから補います。",
+            "index-{s} has only {n} of {} files (the download was stopped partway). Downloading again will resume and fill in the rest.",
             index_names(*s).len()
         ));
     }
     if !bad.is_empty() {
-        notes.push(format!(
+        notes.push(trf!(
             "中身のおかしいインデックスファイルが {} 個あります (解析では読み飛ばします)。そのスケールをダウンロードし直してください。",
+            "{} index files have damaged contents (they are skipped in analysis). Please download those scales again.",
             bad.len()
         ));
         for (name, why) in bad.iter().take(5) {
             notes.push(format!("  {name}: {why}"));
         }
         if bad.len() > 5 {
-            notes.push(format!("  ほか {} 個", bad.len() - 5));
+            notes.push(trf!("  ほか {} 個", "  and {} more", bad.len() - 5));
         }
     }
     let check = CheckState { ok: idx.files > 0 && bad.is_empty(), checked: idx.files, bad };
     let gaia = gaia_table(index_dir);
     if let GaiaTable::Broken(why) = &gaia {
-        notes.push(format!("クロスマッチ表が読めません ({why})。[準備] の「クロスマッチ表をダウンロード」でダウンロードし直してください。"));
+        notes.push(trf!(
+            "クロスマッチ表が読めません ({why})。[準備] の「クロスマッチ表をダウンロード」でダウンロードし直してください。",
+            "The crossmatch table cannot be read ({why}). Download it again with \"Download the crossmatch table\" on the [Setup] tab."
+        ));
     }
     Survey { index: idx, check, ready: good > 0, notes, gaia }
 }
@@ -185,21 +195,27 @@ pub fn report(st: &Survey, log: &dyn Fn(&str)) {
     let idx = &st.index;
     let chk = &st.check;
     if idx.ok {
-        log(&format!("  インデックス : {} ファイル / {}  ({})", idx.files, human(idx.bytes as f64), idx.dir.display()));
+        log(&trf!(
+            "  インデックス : {} ファイル / {}  ({})",
+            "  Index files    : {} files / {}  ({})",
+            idx.files,
+            human(idx.bytes as f64),
+            idx.dir.display()
+        ));
     } else {
-        log(&format!("  インデックス : ありません  ({})", idx.dir.display()));
+        log(&trf!("  インデックス : ありません  ({})", "  Index files    : none  ({})", idx.dir.display()));
     }
     if chk.checked > 0 {
         if chk.bad.is_empty() {
-            log(&format!("  検査         : {} ファイルとも正常", chk.checked));
+            log(&trf!("  検査         : {} ファイルとも正常", "  Verification   : all {} files OK", chk.checked));
         } else {
-            log(&format!("  検査         : {} / {} ファイルに問題", chk.bad.len(), chk.checked));
+            log(&trf!("  検査         : {} / {} ファイルに問題", "  Verification   : {} of {} files have problems", chk.bad.len(), chk.checked));
         }
     }
     if let Some((lo, hi)) = idx.fov {
-        log(&format!("  解ける画角   : {}′ 〜 {}′", g(lo), g(hi)));
+        log(&trf!("  解ける画角   : {}′ 〜 {}′", "  Solvable field : {}′ to {}′", g(lo), g(hi)));
     }
-    log(&format!("  クロスマッチ表 : {}", gaia_row(&st.gaia).1));
+    log(&trf!("  クロスマッチ表 : {}", "  Crossmatch table : {}", gaia_row(&st.gaia).1));
     for m in &st.notes {
         log(&format!("  ⚠️ {m}"));
     }
@@ -239,14 +255,15 @@ pub fn prepare_all(
 ) -> Survey {
     let sep = "=".repeat(56);
     log(&sep);
-    log("1. インデックスファイル");
+    log(tr("1. インデックスファイル", "1. Index files"));
     let st = survey(index_dir);
     let need = need_scales(scales, &st.index.scales);
     let extra: Vec<u32> = need.iter().copied().filter(|s| allowed.is_some_and(|a| !a.contains(s))).collect();
     if !extra.is_empty() {
         let list: Vec<String> = extra.iter().map(|s| s.to_string()).collect();
-        log(&format!(
+        log(&trf!(
             "  確認したあとで足りないスケールが増えました ({})。ダウンロードせずに止めます。もう一度押すと、増えたぶんも含めて容量を確かめます。",
+            "  More scales are missing than when you confirmed ({}). Stopping without downloading. Press the button again to re-check the size including the added scales.",
             list.join(", ")
         ));
         report(&st, log);
@@ -254,7 +271,7 @@ pub fn prepare_all(
     }
     if !need.is_empty() {
         let list: Vec<String> = need.iter().map(|s| s.to_string()).collect();
-        log(&format!("  足りないスケール: {}", list.join(", ")));
+        log(&trf!("  足りないスケール: {}", "  Missing scales: {}", list.join(", ")));
         let r = zahyou_net::fetch_index(&names_of(&need), index_dir, progress, stop, log);
         if !r.ok {
             let st = survey(index_dir);
@@ -263,14 +280,14 @@ pub fn prepare_all(
         }
     } else {
         let idx = &st.index;
-        log(&format!("  OK  {} ファイル / {}", idx.files, human(idx.bytes as f64)));
+        log(&trf!("  OK  {} ファイル / {}", "  OK  {} files / {}", idx.files, human(idx.bytes as f64)));
     }
     log(&sep);
-    log("2. 検査");
+    log(tr("2. 検査", "2. Verification"));
     let st = survey(index_dir);
     report(&st, log);
     if st.ready {
-        log("  準備できました。オフライン解析できます。");
+        log(tr("  準備できました。オフライン解析できます。", "  Setup is done. Offline analysis is available."));
     }
     st
 }

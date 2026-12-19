@@ -344,7 +344,7 @@ pub fn preprocess(img: &Image2D, mask_overlay: bool) -> Prep {
     let (ny, nx) = (img.height, img.width);
     let Some(n) = ny.checked_mul(nx).filter(|&n| n == img.data.len()) else {
         // 大きさと画素の数が合わない画像(呼ぶ側の誤り)。落ちずに空の結果を返す
-        let info = vec![format!("画像の大きさ {nx}×{ny} と画素の数 {} が合いません", img.data.len())];
+        let info = vec![zahyou_i18n::trf!("画像の大きさ {nx}×{ny} と画素の数 {} が合いません", "Image size {nx}×{ny} does not match the pixel count {}", img.data.len())];
         return Prep { sub: Image2D::default(), mask: Vec::new(), sigma: 1.0, info };
     };
     let mut mask = vec![false; n];
@@ -364,7 +364,7 @@ pub fn preprocess(img: &Image2D, mask_overlay: bool) -> Prep {
     // 焼き込み文字の判定より先に外す(ホットピクセルが行に散っていると文字列と誤判定するため)
     let n_hot = kill_hot_pixels(&mut sub, ny, nx, sigma);
     if n_hot > 0 {
-        info.push(format!("ホットピクセル {n_hot} 画素を平滑化"));
+        info.push(zahyou_i18n::trf!("ホットピクセル {n_hot} 画素を平滑化", "Smoothed {n_hot} hot pixels"));
     }
 
     let med_data = median_f32(&img.data);
@@ -373,7 +373,7 @@ pub fn preprocess(img: &Image2D, mask_overlay: bool) -> Prep {
         let shifted: Vec<f32> = sub.par_iter().map(|&s| s + med_data).collect();
         let k = mask_overlay_bands(&shifted, ny, nx, &mut mask);
         if k > 0 {
-            info.push(format!("焼き込みオーバーレイとみられる {k} 画素をマスク"));
+            info.push(zahyou_i18n::trf!("焼き込みオーバーレイとみられる {k} 画素をマスク", "Masked {k} pixels that look like a burned-in overlay"));
         }
     }
 
@@ -396,7 +396,7 @@ pub fn preprocess(img: &Image2D, mask_overlay: bool) -> Prep {
         sigma = s2;
     }
     if n_masked > 0 {
-        info.push(format!("マスク合計 {n_masked} / {n} 画素"));
+        info.push(zahyou_i18n::trf!("マスク合計 {n_masked} / {n} 画素", "Masked in total: {n_masked} / {n} pixels"));
     }
     Prep { sub: Image2D { width: nx, height: ny, data: sub }, mask, sigma, info }
 }

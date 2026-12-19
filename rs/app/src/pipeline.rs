@@ -28,6 +28,7 @@ use zahyou_image::{DetectOpts, Image2D, Loaded, Prep, Source};
 use zahyou_index::Catalog;
 use zahyou_solver::{Control, OfflineOutcome, OfflineRequest, OfflineStop, Params, SolveError};
 use zahyou_wcs::{Card, CardValue, Wcs};
+use zahyou_i18n::{tr, trf};
 
 use crate::scale::{self, fmt_g};
 
@@ -162,7 +163,7 @@ pub struct Summary {
 impl Summary {
     /// ログ・画面に出すパリティの文(Python と同じ)。
     pub fn parity_text(&self) -> &'static str {
-        if self.mirrored_on_screen { "負 (鏡像)" } else { "正 (鏡像なし)" }
+        if self.mirrored_on_screen { tr("負 (鏡像)", "negative (mirrored)") } else { tr("正 (鏡像なし)", "positive (not mirrored)") }
     }
 }
 
@@ -215,24 +216,25 @@ impl RunResult {
     pub fn numbers(&self) -> Option<[(String, String); 3]> {
         if let Some(o) = &self.offsets {
             return Some([
-                ("画像中心から目標までの距離".to_string(), format!("{:.3}′", o.sep_arcmin)),
-                ("赤経 (RA) 方向".to_string(), format!("{:.3}′ {}", o.ra_arcmin.abs(), o.ra_dir)),
-                ("赤緯 (Dec) 方向".to_string(), format!("{:.3}′ {}", o.dec_arcmin.abs(), o.dec_dir)),
+                (tr("画像中心から目標までの距離", "Distance from image center to target").to_string(), format!("{:.3}′", o.sep_arcmin)),
+                (tr("赤経 (RA) 方向", "RA direction").to_string(), format!("{:.3}′ {}", o.ra_arcmin.abs(), o.ra_dir)),
+                (tr("赤緯 (Dec) 方向", "Dec direction").to_string(), format!("{:.3}′ {}", o.dec_arcmin.abs(), o.dec_dir)),
             ]);
         }
         let s = self.summary.as_ref()?;
         Some([
-            ("画像中心 (赤経)".to_string(), format_ra_hms(s.center_ra, Some(1), false)),
-            ("画像中心 (赤緯)".to_string(), format_dec_dms(s.center_dec, Some(0), false, true)),
-            ("画素スケール".to_string(), format!("{:.3}″/px", s.scale)),
+            (tr("画像中心 (赤経)", "Image center (RA)").to_string(), format_ra_hms(s.center_ra, Some(1), false)),
+            (tr("画像中心 (赤緯)", "Image center (Dec)").to_string(), format_dec_dms(s.center_dec, Some(0), false, true)),
+            (tr("画素スケール", "Pixel scale").to_string(), format!("{:.3}″/px", s.scale)),
         ])
     }
 
     /// 数字の下に出す 1 行(Python の GUI `v_detail`)。
     pub fn detail(&self) -> Option<String> {
         let s = self.summary.as_ref()?;
-        Some(format!(
+        Some(trf!(
             "画像中心 {}   画素スケール {:.4}″/px   視野 {:.2}′ × {:.2}′   所要 {:.1} 秒",
+            "Image center {}   Pixel scale {:.4}″/px   Field of view {:.2}′ × {:.2}′   Took {:.1} s",
             format_hmsdms(s.center_ra, s.center_dec, Some(1)),
             s.scale,
             s.fov_x,
@@ -244,11 +246,11 @@ impl RunResult {
     /// ステータスバーに残す文(Python の GUI `_final_msg`)。
     pub fn status_text(&self) -> String {
         if self.cancelled {
-            "中止しました。".to_string()
+            tr("中止しました。", "Stopped.").to_string()
         } else if self.wcs.is_none() {
-            "解けませんでした。ログを見てください。".to_string()
+            tr("解けませんでした。ログを見てください。", "Not solved. See the Log tab.").to_string()
         } else {
-            format!("解析できました ({:.1} 秒)。", self.seconds)
+            trf!("解析できました ({:.1} 秒)。", "Analysis finished ({:.1} s).", self.seconds)
         }
     }
 }
@@ -294,8 +296,8 @@ pub fn run_with(params: &RunParams, env: &RunEnv, cancel: &AtomicBool, log: &(dy
                 .downcast_ref::<&str>()
                 .map(|s| s.to_string())
                 .or_else(|| e.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "不明".to_string());
-            let msg = format!("内部のエラーで止まりました: {what}");
+                .unwrap_or_else(|| tr("不明", "unknown").to_string());
+            let msg = trf!("内部のエラーで止まりました: {what}", "Stopped by an internal error: {what}");
             log(&format!("\n❌ {msg}"));
             RunResult { error: Some(msg), ..Default::default() }
         }
@@ -335,7 +337,7 @@ impl<'a> Runner<'a> {
     fn cancelled(&self, say: bool) -> bool {
         if self.cancel.load(Ordering::Relaxed) {
             if say {
-                self.log("\n■ 中止しました。");
+                self.log(tr("\n■ 中止しました。", "\n■ Stopped."));
             }
             return true;
         }
@@ -353,10 +355,10 @@ impl<'a> Runner<'a> {
         // ------------------------------------------------------------ 画像 ---
         let path = p.image_path.clone();
         if path.as_os_str().is_empty() {
-            return self.fail("画像が選ばれていません。".to_string());
+            return self.fail(tr("画像が選ばれていません。", "No image is selected.").to_string());
         }
         if !path.exists() {
-            return self.fail(format!("画像が見つかりません: {}", path.display()));
+            return self.fail(trf!("画像が見つかりません: {}", "Image not found: {}", path.display()));
         }
         let img_name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.log(&rule());
@@ -370,14 +372,14 @@ impl<'a> Runner<'a> {
         let (nx, ny) = (loaded.data.width, loaded.data.height);
         self.res.image_size = Some((nx, ny));
         self.res.flip_y = loaded.flip_y;
-        self.log(&format!("読み込み : {nx} x {ny} 画素   [{}]", loaded.note));
+        self.log(&trf!("読み込み : {nx} x {ny} 画素   [{}]", "Loaded   : {nx} x {ny} pixels   [{}]", loaded.note));
         if self.cancelled(true) {
             return self.res;
         }
 
         // -------------------------------------------------------- 星の検出 ---
         // 自前のソルバーは星が多いほど quad を選べるので、60 個見つかるまで粘る
-        self.log("\n星を検出しています...");
+        self.log(tr("\n星を検出しています...", "\nDetecting stars..."));
         let prep = zahyou_image::preprocess(&loaded.data, true);
         for line in &prep.info {
             self.log(&format!("  - {line}"));
@@ -386,17 +388,24 @@ impl<'a> Runner<'a> {
         self.res.n_sources = sources.len();
         if !sources.is_empty() {
             let fwhm = median(sources.iter().map(|s| s.fwhm).collect());
-            self.log(&format!(
+            self.log(&trf!(
                 "  - 星を {} 個検出 (しきい値 {}σ / 典型 FWHM {:.1} px)",
+                "  - Detected {} stars (threshold {}σ / typical FWHM {:.1} px)",
                 sources.len(),
                 thr.map(fmt_g).unwrap_or_else(|| "?".to_string()),
                 fwhm
             ));
             if sources.len() < 8 {
-                self.log("  ⚠️ 星が少なすぎます。露出を伸ばすか複数フレームを重ねてください。");
+                self.log(tr(
+                    "  ⚠️ 星が少なすぎます。露出を伸ばすか複数フレームを重ねてください。",
+                    "  ⚠️ Too few stars. Use a longer exposure or stack several frames.",
+                ));
             }
         } else {
-            self.log("  ⚠️ 星を検出できませんでした。露出・ピント・雲を確認してください。");
+            self.log(tr(
+                "  ⚠️ 星を検出できませんでした。露出・ピント・雲を確認してください。",
+                "  ⚠️ No stars were detected. Check the exposure, focus and clouds.",
+            ));
         }
         if self.cancelled(true) {
             return self.res;
@@ -409,9 +418,9 @@ impl<'a> Runner<'a> {
             SolveMode::Auto => self.env.online.unwrap_or_else(zahyou_net::internet_available),
         };
         self.log(if online {
-            "\n🌍 オンライン環境で実行します。"
+            tr("\n🌍 オンライン環境で実行します。", "\n🌍 Running online.")
         } else {
-            "\n🔌 オフライン環境で実行します。"
+            tr("\n🔌 オフライン環境で実行します。", "\n🔌 Running offline.")
         });
 
         // ------------------------------------------------------------ 目標 ---
@@ -428,20 +437,20 @@ impl<'a> Runner<'a> {
         if !p.ignore_existing_wcs
             && let Some(w) = scale::existing_wcs(&loaded.header)
         {
-            self.log("\n✅ 画像に入っていた WCS をそのまま使います。");
+            self.log(tr("\n✅ 画像に入っていた WCS をそのまま使います。", "\n✅ Using the WCS already in the image."));
             wcs = Some(w);
-            how = "画像に入っていた WCS".to_string();
+            how = tr("画像に入っていた WCS", "WCS already in the image").to_string();
         }
 
         if wcs.is_none() && online {
             wcs = self.solve_online(&path, &sources, (nx, ny), hint, scale_hint, &scale_why);
             if wcs.is_some() {
-                self.log("✅ オンライン解析に成功しました。");
-                how = "オンライン (nova.astrometry.net)".to_string();
+                self.log(tr("✅ オンライン解析に成功しました。", "✅ Online analysis succeeded."));
+                how = tr("オンライン (nova.astrometry.net)", "Online (nova.astrometry.net)").to_string();
             } else if p.solve_mode == SolveMode::Online {
-                self.log("SOLVE_MODE='ONLINE' なのでここで終了します。");
+                self.log(tr("SOLVE_MODE='ONLINE' なのでここで終了します。", "SOLVE_MODE='ONLINE', so stopping here."));
             } else {
-                self.log("   → オフラインの解析に切り替えます。");
+                self.log(tr("   → オフラインの解析に切り替えます。", "   → Switching to offline analysis."));
             }
             if wcs.is_none() && self.cancelled(true) {
                 return self.res;
@@ -462,7 +471,7 @@ impl<'a> Runner<'a> {
             };
             wcs = self.solve_offline(&off);
             if wcs.is_some() {
-                how = "オフライン (zahyou 内蔵の解析エンジン)".to_string();
+                how = tr("オフライン (zahyou 内蔵の解析エンジン)", "Offline (built-in zahyou engine)").to_string();
             }
         }
 
@@ -471,13 +480,13 @@ impl<'a> Runner<'a> {
                 // 中止はオフライン解析(か、その前の段階)が知らせ済み
                 return self.res;
             }
-            self.log("\n❌ 座標を特定できませんでした。");
+            self.log(tr("\n❌ 座標を特定できませんでした。", "\n❌ Could not determine the coordinates."));
             return self.res;
         };
 
         // ------------------------------------------------------------ 検算 ---
         if !sanity_ok(&wcs, nx, ny) {
-            self.log("❌ 解析結果がおかしいので採用しません。");
+            self.log(tr("❌ 解析結果がおかしいので採用しません。", "❌ The result looks wrong, so it is not used."));
             return self.res;
         }
 
@@ -485,15 +494,18 @@ impl<'a> Runner<'a> {
         let summary = print_solution(&wcs, nx, ny, Some(loaded.flip_y), self.log_fn);
         self.res.summary = Some(summary.clone());
         self.res.how = Some(how.clone());
-        self.log(&format!("  解いた方法    : {how}"));
-        self.log(&format!("  所要時間      : {:.1} 秒", self.t0.elapsed().as_secs_f64()));
+        self.log(&trf!("  解いた方法    : {how}", "  Solved by     : {how}"));
+        self.log(&trf!("  所要時間      : {:.1} 秒", "  Time taken    : {:.1} s", self.t0.elapsed().as_secs_f64()));
 
         // 次回この機材で撮った画像は、設定を書かなくても一発で絞り込める
         if let Some(f_mm) = scale::implied_focal_length(&loaded.header, summary.scale) {
-            self.log(&format!("  逆算した焦点距離: {f_mm:.0} mm"));
+            self.log(&trf!("  逆算した焦点距離: {f_mm:.0} mm", "  Implied focal length: {f_mm:.0} mm"));
         }
         if scale_hint.is_none() {
-            self.log("  → この機材の画素スケールを記憶しました (次からは画角の総当たりをしません)");
+            self.log(tr(
+                "  → この機材の画素スケールを記憶しました (次からは画角の総当たりをしません)",
+                "  → Remembered the pixel scale of this equipment (next time the field of view will not be searched blindly)",
+            ));
         }
         // 覚えられなくても解析は続ける(Python 版も書き込みの失敗を握りつぶす)
         let _ = scale::remember_scale(&loaded.header, nx, ny, summary.scale, &self.cache_file);
@@ -514,8 +526,11 @@ impl<'a> Runner<'a> {
         let shown: Option<&[Source]> = if p.show_sources { Some(&sources) } else { None };
 
         let Some(target) = target else {
-            self.log("\n⚠️ 目標の座標が無いので、矢印は描きません。");
-            self.log("   オフラインで天体名を使いたいときは、一度オンラインで実行して座標を覚えさせるか、INPUT_MODE='COORDS' にしてください。");
+            self.log(tr("\n⚠️ 目標の座標が無いので、矢印は描きません。", "\n⚠️ There are no target coordinates, so no arrow is drawn."));
+            self.log(tr(
+                "   オフラインで天体名を使いたいときは、一度オンラインで実行して座標を覚えさせるか、INPUT_MODE='COORDS' にしてください。",
+                "   To use a star name offline, run once online so the coordinates are remembered, or set INPUT_MODE='COORDS'.",
+            ));
             self.figure(|| draw_original(&wcs, &display, flip_y, shown, None));
             self.res.wcs = Some(wcs);
             return self.res;
@@ -525,23 +540,30 @@ impl<'a> Runner<'a> {
             Some((tx, ty))
                 if tx.is_finite() && ty.is_finite() && 0.0 <= tx && tx < nx as f64 && 0.0 <= ty && ty < ny as f64 =>
             {
-                self.log(&format!("\n  目標は画面内です: ピクセル ({tx:.1}, {ty:.1})"));
+                self.log(&trf!("\n  目標は画面内です: ピクセル ({tx:.1}, {ty:.1})", "\n  The target is inside the image: pixel ({tx:.1}, {ty:.1})"));
                 if !sources.is_empty() {
                     let d: Vec<f64> = sources.iter().map(|s| (s.x - tx).hypot(s.y - ty)).collect();
                     let i = argmin(&d);
                     let near_px = (3.0 * median(sources.iter().map(|s| s.fwhm).collect())).max(4.0);
                     if d[i] <= near_px {
-                        self.log(&format!(
+                        self.log(&trf!(
                             "  検出した星と {:.1} px ({:.1}″) で一致しました。",
+                            "  Matches a detected star within {:.1} px ({:.1}″).",
                             d[i],
                             d[i] * summary.scale
                         ));
                     } else {
-                        self.log("  目標そのものは、このしきい値では検出できていません (暗い星なら正常です)。");
+                        self.log(tr(
+                            "  目標そのものは、このしきい値では検出できていません (暗い星なら正常です)。",
+                            "  The target itself is not detected at this threshold (normal for a faint star).",
+                        ));
                     }
                 }
             }
-            _ => self.log("\n  目標は画面の外です。矢印の向きへ動かしてください。"),
+            _ => self.log(tr(
+                "\n  目標は画面の外です。矢印の向きへ動かしてください。",
+                "\n  The target is outside the image. Move toward the arrow.",
+            )),
         }
 
         self.figure(|| draw_original(&wcs, &display, flip_y, shown, Some(target)));
@@ -563,7 +585,7 @@ impl<'a> Runner<'a> {
         }
         match make() {
             Ok(f) => self.res.figures.push(f),
-            Err(e) => self.log(&format!("  ⚠️ 図を描けませんでした: {e}")),
+            Err(e) => self.log(&trf!("  ⚠️ 図を描けませんでした: {e}", "  ⚠️ Could not draw the figure: {e}")),
         }
     }
 
@@ -572,7 +594,10 @@ impl<'a> Runner<'a> {
         let p = self.p;
         // 完全ブラインド。天体名が空のときも同じ扱いにする(打ち忘れで止まるより親切)
         if p.mode == InputMode::None || (p.mode == InputMode::StarName && p.name.trim().is_empty()) {
-            self.log("  目標は指定されていません。画像がどこを向いているかだけ求めます。");
+            self.log(tr(
+                "  目標は指定されていません。画像がどこを向いているかだけ求めます。",
+                "  No target is specified. Only finding where the image points.",
+            ));
             return None;
         }
         let (ra_s, dec_s) = (p.ra_str.trim(), p.dec_str.trim());
@@ -580,7 +605,10 @@ impl<'a> Runner<'a> {
             return match parse_coords(ra_s, dec_s) {
                 Ok(c) => Some(c),
                 Err(e) => {
-                    self.log(&format!("❌ 赤経赤緯を読み取れません ({e})。書式を確認してください。"));
+                    self.log(&trf!(
+                        "❌ 赤経赤緯を読み取れません ({e})。書式を確認してください。",
+                        "❌ Cannot read the RA/Dec ({e}). Check the format."
+                    ));
                     None
                 }
             };
@@ -598,7 +626,10 @@ impl<'a> Runner<'a> {
             && !dec_s.is_empty()
             && let Ok(c) = parse_coords(ra_s, dec_s)
         {
-            self.log("  → 代わりに RA_INPUT_STR / DEC_INPUT_STR の座標を使います。");
+            self.log(tr(
+                "  → 代わりに RA_INPUT_STR / DEC_INPUT_STR の座標を使います。",
+                "  → Using the RA_INPUT_STR / DEC_INPUT_STR coordinates instead.",
+            ));
             return Some(c);
         }
         None
@@ -619,21 +650,32 @@ impl<'a> Runner<'a> {
         // 「自動」で利用者がキーの欄を空にしているときは、問い合わせずにオフラインへ(毎回「エラー」と出さない。
         // Python 版はキーを画面で変えられなかったのでこの分かれ道は無い)
         if key.is_none() && p.solve_mode != SolveMode::Online {
-            self.log("\n[オンライン] API キーが空なので、nova.astrometry.net には問い合わせません。");
+            self.log(tr(
+                "\n[オンライン] API キーが空なので、nova.astrometry.net には問い合わせません。",
+                "\n[Online] The API key is empty, so nova.astrometry.net is not queried.",
+            ));
             return None;
         }
-        self.log(&format!(
+        self.log(&trf!(
             "\n[オンライン] nova.astrometry.net に問い合わせます (最大 {} 秒)",
+            "\n[Online] Querying nova.astrometry.net (up to {} s)",
             fmt_seconds(p.online_timeout_s)
         ));
         if let Some(s) = scale_hint {
-            self.log(&format!("  - 画素スケールの手がかり: {s:.3}″/px ({scale_why})"));
+            self.log(&trf!("  - 画素スケールの手がかり: {s:.3}″/px ({scale_why})", "  - Pixel scale hint: {s:.3}″/px ({scale_why})"));
         }
         if hint.is_some() {
-            self.log(&format!("  - 目標の方向 (半径 {}°) を手がかりにします。", fmt_g(p.search_radius_deg)));
+            self.log(&trf!(
+                "  - 目標の方向 (半径 {}°) を手がかりにします。",
+                "  - Using the direction of the target (radius {}°) as a hint.",
+                fmt_g(p.search_radius_deg)
+            ));
         }
         let Some(key) = key else {
-            self.log("⚠️ オンライン解析でエラー: API キーが空です ([解析] の「API キー」の欄に入れてください)。");
+            self.log(tr(
+                "⚠️ オンライン解析でエラー: API キーが空です ([解析] の「API キー」の欄に入れてください)。",
+                "⚠️ Online analysis error: the API key is empty (enter it in the \"API key\" box on the [Analyze] tab).",
+            ));
             return None;
         };
         let xy: Vec<(f64, f64)> = sources.iter().map(|s| (s.x, s.y)).collect();
@@ -654,7 +696,10 @@ impl<'a> Runner<'a> {
             Ok(Some(sol)) => match Wcs::from_header_cards(&cards_from_strings(&sol.cards)) {
                 Ok(w) => Some(w),
                 Err(e) => {
-                    self.log(&format!("⚠️ オンライン解析でエラー: 解の WCS を読めませんでした: {e}"));
+                    self.log(&trf!(
+                        "⚠️ オンライン解析でエラー: 解の WCS を読めませんでした: {e}",
+                        "⚠️ Online analysis error: could not read the WCS of the solution: {e}"
+                    ));
                     None
                 }
             },
@@ -662,7 +707,11 @@ impl<'a> Runner<'a> {
             Err(zahyou_net::NetError::Cancelled) => None,
             Err(zahyou_net::NetError::Failed(m)) => {
                 // zahyou-net も伏せて返すが、ログに出す前にもう一度伏せる(キーの値をログに残さない)
-                self.log(&format!("⚠️ オンライン解析でエラー: {}", zahyou_net::nova::redact_key(&m, &key)));
+                self.log(&trf!(
+                    "⚠️ オンライン解析でエラー: {}",
+                    "⚠️ Online analysis error: {}",
+                    zahyou_net::nova::redact_key(&m, &key)
+                ));
                 None
             }
         }
@@ -673,13 +722,18 @@ impl<'a> Runner<'a> {
         let p = self.p;
         let index_dir =
             if p.index_dir.as_os_str().is_empty() { PathBuf::from(DEFAULT_INDEX_DIR) } else { p.index_dir.clone() };
-        self.log("\n[オフライン] インデックスファイルを確認しています...");
+        self.log(tr("\n[オフライン] インデックスファイルを確認しています...", "\n[Offline] Checking the index files..."));
         let diag = solver_diagnostics(&index_dir);
         for m in &diag.messages {
             self.log(&format!("⚠️ {m}"));
         }
         let catalog = diag.catalog.clone().filter(|_| diag.ok)?;
-        self.log(&format!("  - インデックスファイル {} 個 ({})", diag.indexes.len(), index_dir.display()));
+        self.log(&trf!(
+            "  - インデックスファイル {} 個 ({})",
+            "  - {} index files ({})",
+            diag.indexes.len(),
+            index_dir.display()
+        ));
 
         let (nx, ny) = (inp.loaded.data.width, inp.loaded.data.height);
         let pre = offline_prelog(inp.scale, inp.scale_why, nx, ny, &diag.indexes);
@@ -707,7 +761,7 @@ impl<'a> Runner<'a> {
         };
         let out = match solved {
             Err(SolveError::Cancelled) => {
-                self.log("\n  ■ 中止しました。");
+                self.log(tr("\n  ■ 中止しました。", "\n  ■ Stopped."));
                 return None;
             }
             Ok(o) => o,
@@ -720,7 +774,7 @@ impl<'a> Runner<'a> {
         match out.stop {
             OfflineStop::Tried => {
                 if self.cancelled(false) {
-                    self.log("\n  ■ 中止しました。");
+                    self.log(tr("\n  ■ 中止しました。", "\n  ■ Stopped."));
                     return None;
                 }
                 for line in offline_advice(n_best, inp.scale, nx, ny, &diag.indexes) {
@@ -728,9 +782,14 @@ impl<'a> Runner<'a> {
                 }
             }
             // 星が 1〜2 個なら解法が「❌ 星が N 個しかない」を出している。0 個の文はここで出す(Python と同じく案内は出さない)
-            OfflineStop::TooFewStars if n_best == 0 => self.log("  ❌ 星が 1 つも無いので解析できません。"),
+            OfflineStop::TooFewStars if n_best == 0 => {
+                self.log(tr("  ❌ 星が 1 つも無いので解析できません。", "  ❌ There are no stars, so the image cannot be analyzed."))
+            }
             OfflineStop::TooFewStars => {}
-            OfflineStop::NoIndex => self.log("  ❌ 使えるインデックスファイルがありません。［準備］タブでダウンロードしてください。"),
+            OfflineStop::NoIndex => self.log(tr(
+                "  ❌ 使えるインデックスファイルがありません。［準備］タブでダウンロードしてください。",
+                "  ❌ No usable index files. Download them in the [Setup] tab.",
+            )),
             // 解法が「❌ オフライン解析が途中で失敗しました」を出している(Python も案内は出さない)
             OfflineStop::Failed => {}
         }
@@ -830,14 +889,22 @@ pub fn print_solution(wcs: &Wcs, nx: usize, ny: usize, flip_y: Option<bool>, log
 pub fn solution_lines(s: &Summary) -> Vec<String> {
     vec![
         format!("\n{}", rule()),
-        "  解析結果".to_string(),
+        tr("  解析結果", "  Analysis result").to_string(),
         rule(),
-        format!("  画像中心      : {}", format_hmsdms(s.center_ra, s.center_dec, Some(2))),
+        trf!(
+            "  画像中心      : {}",
+            "  Image center  : {}",
+            format_hmsdms(s.center_ra, s.center_dec, Some(2))
+        ),
         format!("                  (RA {:.6}°, Dec {:.6}°)", s.center_ra, s.center_dec),
-        format!("  画素スケール  : {:.4} 秒角/px", s.scale),
-        format!("  視野          : {:.2}′ x {:.2}′", s.fov_x, s.fov_y),
-        format!("  画面上方向    : 位置角 {:.2}°(北から東回り)", s.pa_screen_up),
-        format!("  パリティ      : {}", s.parity_text()),
+        trf!("  画素スケール  : {:.4} 秒角/px", "  Pixel scale   : {:.4} arcsec/px", s.scale),
+        trf!("  視野          : {:.2}′ x {:.2}′", "  Field of view : {:.2}′ x {:.2}′", s.fov_x, s.fov_y),
+        trf!(
+            "  画面上方向    : 位置角 {:.2}°(北から東回り)",
+            "  Screen up     : position angle {:.2}° (from North through East)",
+            s.pa_screen_up
+        ),
+        trf!("  パリティ      : {}", "  Parity        : {}", s.parity_text()),
     ]
 }
 
@@ -858,19 +925,34 @@ pub fn offsets(center: (f64, f64), target: (f64, f64)) -> Offsets {
     Offsets {
         sep_arcmin: sep.to_degrees() * 60.0,
         ra_arcmin: ra_min,
-        ra_dir: if ra_min > 0.0 { "東" } else { "西" },
+        ra_dir: if ra_min > 0.0 { tr("東", "East") } else { tr("西", "West") },
         dec_arcmin: dec_min,
-        dec_dir: if dec_min > 0.0 { "北" } else { "南" },
+        dec_dir: if dec_min > 0.0 { tr("北", "North") } else { tr("南", "South") },
     }
 }
 
 /// ずれのログの行(先頭の行は改行で始まる)。
 pub fn offsets_lines(o: &Offsets) -> Vec<String> {
     vec![
-        "\n  画像中心から目標までのずれ".to_string(),
-        format!("    角距離        : {:.3}′  ({:.1}″)", o.sep_arcmin, o.sep_arcmin * 60.0),
-        format!("    赤経(RA) 方向 : {:.3}′ {}へ", o.ra_arcmin.abs(), o.ra_dir),
-        format!("    赤緯(Dec)方向 : {:.3}′ {}へ", o.dec_arcmin.abs(), o.dec_dir),
+        tr("\n  画像中心から目標までのずれ", "\n  Offset from the image center to the target").to_string(),
+        trf!(
+            "    角距離        : {:.3}′  ({:.1}″)",
+            "    Separation    : {:.3}′  ({:.1}″)",
+            o.sep_arcmin,
+            o.sep_arcmin * 60.0
+        ),
+        trf!(
+            "    赤経(RA) 方向 : {:.3}′ {}へ",
+            "    RA direction  : {:.3}′ toward {}",
+            o.ra_arcmin.abs(),
+            o.ra_dir
+        ),
+        trf!(
+            "    赤緯(Dec)方向 : {:.3}′ {}へ",
+            "    Dec direction : {:.3}′ toward {}",
+            o.dec_arcmin.abs(),
+            o.dec_dir
+        ),
     ]
 }
 
@@ -979,8 +1061,9 @@ pub fn release_index_catalog() {
 pub fn solver_diagnostics(index_dir: &Path) -> Diagnostics {
     let mut d = Diagnostics { ok: false, messages: Vec::new(), indexes: Vec::new(), catalog: None };
     if !index_dir.is_dir() {
-        d.messages.push(format!(
+        d.messages.push(trf!(
             "インデックスファイルの置き場所 {} がありません。［準備］タブでインデックスファイルをダウンロードするか、置き場所を指定し直してください。",
+            "The index file folder {} does not exist. Download the index files in the [Setup] tab, or set the folder again.",
             index_dir.display()
         ));
         return d;
@@ -993,8 +1076,9 @@ pub fn solver_diagnostics(index_dir: &Path) -> Diagnostics {
     d.indexes = names;
     let problems = &catalog.problems;
     if !problems.is_empty() {
-        d.messages.push(format!(
+        d.messages.push(trf!(
             "使えないインデックスファイルが {} 個あるので読み飛ばします。［準備］タブでダウンロードし直してください。",
+            "Skipping {} unusable index files. Download them again in the [Setup] tab.",
             problems.len()
         ));
         for (path, why) in problems.iter().take(5) {
@@ -1002,12 +1086,13 @@ pub fn solver_diagnostics(index_dir: &Path) -> Diagnostics {
             d.messages.push(format!("  {base}: {why}"));
         }
         if problems.len() > 5 {
-            d.messages.push(format!("  ほか {} 個", problems.len() - 5));
+            d.messages.push(trf!("  ほか {} 個", "  and {} more", problems.len() - 5));
         }
     }
     if d.indexes.is_empty() {
-        d.messages.push(format!(
+        d.messages.push(trf!(
             "使えるインデックスファイル (index-*.fits) が {} に 1 つもありません。［準備］タブでダウンロードしてください。",
+            "There are no usable index files (index-*.fits) in {}. Download them in the [Setup] tab.",
             index_dir.display()
         ));
         return d;
@@ -1030,17 +1115,28 @@ pub fn offline_prelog<S: AsRef<str>>(
     // 星の並び (quad) は「短いほうの辺」に収まる大きさまでしか作れないので、必要なインデックスは短辺で決まる
     match (scale, fov) {
         (Some(s), Some((w, h))) => {
-            out.push(format!("  - 画素スケール {s:.3}″/px ({how}) → 画角 {w:.1}′ x {h:.1}′ (短辺 {:.1}′)", w.min(h)));
+            out.push(trf!(
+                "  - 画素スケール {s:.3}″/px ({how}) → 画角 {w:.1}′ x {h:.1}′ (短辺 {:.1}′)",
+                "  - Pixel scale {s:.3}″/px ({how}) → field of view {w:.1}′ x {h:.1}′ (short side {:.1}′)",
+                w.min(h)
+            ));
         }
-        _ => out.push(format!("  - 画素スケール: {how}")),
+        _ => out.push(trf!("  - 画素スケール: {how}", "  - Pixel scale: {how}")),
     }
     if installed.is_empty() {
-        out.push("  ❌ 使えるインデックスファイルがありません。［準備］タブでダウンロードしてください。".to_string());
+        out.push(
+            tr(
+                "  ❌ 使えるインデックスファイルがありません。［準備］タブでダウンロードしてください。",
+                "  ❌ No usable index files. Download them in the [Setup] tab.",
+            )
+            .to_string(),
+        );
         return out;
     }
     if let Some((lo, hi)) = scale::index_coverage(installed) {
-        out.push(format!(
+        out.push(trf!(
             "  - 手持ちのインデックスファイルが対応する画角: {}′ 〜 {}′ ({} 個)",
+            "  - Field of view covered by your index files: {}′ to {}′ ({} files)",
             fmt_g(lo),
             fmt_g(hi),
             installed.len()
@@ -1052,14 +1148,18 @@ pub fn offline_prelog<S: AsRef<str>>(
                 out.push(format!("{}{m}", if ok { "  - " } else { "  ⚠️ " }));
             }
             if !ok {
-                out.push(format!("     ※ 必要なスケールは横幅 {w:.1}′ ではなく短辺 {short:.1}′ で決まります。"));
+                out.push(trf!(
+                    "     ※ 必要なスケールは横幅 {w:.1}′ ではなく短辺 {short:.1}′ で決まります。",
+                    "     * The required scale depends on the short side ({short:.1}′), not the width ({w:.1}′)."
+                ));
             }
         }
     }
     if scale.is_none() {
         let wide = scale::blind_scale_bounds(nx, installed);
-        out.push(format!(
+        out.push(trf!(
             "  - 探索するスケール: {:.3}〜{:.3}″/px (画角 {:.1}′〜{:.0}′ 相当)",
+            "  - Scales to search: {:.3} to {:.3}″/px (field of view {:.1}′ to {:.0}′)",
             wide.0,
             wide.1,
             wide.0 * nx as f64 / 60.0,
@@ -1078,22 +1178,30 @@ pub fn offline_advice<S: AsRef<str>>(
     ny: usize,
     installed: &[S],
 ) -> Vec<String> {
-    let mut out = vec!["\n  ❌ すべての条件で解けませんでした。心当たりの順に:".to_string()];
+    let mut out =
+        vec![tr("\n  ❌ すべての条件で解けませんでした。心当たりの順に:", "\n  ❌ Not solved under any condition. Likely causes, in order:").to_string()];
     if n_best < 15 {
-        out.push(format!(
-            "     ・写っている星が {n_best} 個と少なめです。露出を伸ばすか、複数フレームを重ねてください。"
+        out.push(trf!(
+            "     ・写っている星が {n_best} 個と少なめです。露出を伸ばすか、複数フレームを重ねてください。",
+            "     •Only {n_best} stars are visible, which is few. Use a longer exposure or stack several frames."
         ));
     }
     if let Some((lo, hi)) = scale::index_coverage(installed) {
-        out.push(format!("     ・手持ちのインデックスファイルは画角 {}′〜{}′ しか解けません。", fmt_g(lo), fmt_g(hi)));
+        out.push(trf!(
+            "     ・手持ちのインデックスファイルは画角 {}′〜{}′ しか解けません。",
+            "     •Your index files can only solve fields of view from {}′ to {}′.",
+            fmt_g(lo),
+            fmt_g(hi)
+        ));
         match scale {
             Some(s) => {
                 let (w, h) = (nx as f64 * s / 60.0, ny as f64 * s / 60.0);
                 let short = w.min(h);
                 let (ok, msgs) = scale::missing_index_advice(short, installed);
                 if !ok {
-                    out.push(format!(
-                        "       この画像は短辺が {short:.1}′ です(横幅 {w:.1}′)。星の並びは短いほうの辺で決まるので:"
+                    out.push(trf!(
+                        "       この画像は短辺が {short:.1}′ です(横幅 {w:.1}′)。星の並びは短いほうの辺で決まるので:",
+                        "       This image's short side is {short:.1}′ (width {w:.1}′). Star patterns are limited by the shorter side, so:"
                     ));
                     for m in msgs {
                         out.push(format!("         {m}"));
@@ -1101,18 +1209,30 @@ pub fn offline_advice<S: AsRef<str>>(
                 }
             }
             None => out.push(
-                "       画角が分かれば、足りないスケールを名指しできます。FOCAL_LENGTH_MM を書いてもう一度試してください。"
-                    .to_string(),
+                tr(
+                    "       画角が分かれば、足りないスケールを名指しできます。FOCAL_LENGTH_MM を書いてもう一度試してください。",
+                    "       If the field of view is known, the missing scales can be named. Set FOCAL_LENGTH_MM and try again.",
+                )
+                .to_string(),
             ),
         }
     }
     if scale.is_none() {
         out.push(
-            "     ・FOCAL_LENGTH_MM に焦点距離を書くと画角が確定し、総当たりをやめるので格段に速く・確実になります。"
-                .to_string(),
+            tr(
+                "     ・FOCAL_LENGTH_MM に焦点距離を書くと画角が確定し、総当たりをやめるので格段に速く・確実になります。",
+                "     •Setting the focal length in FOCAL_LENGTH_MM fixes the field of view and avoids the blind search, which is much faster and more reliable.",
+            )
+            .to_string(),
         );
     }
-    out.push("     ・ピントや雲、極端な露出過多も疑ってください。".to_string());
+    out.push(
+        tr(
+            "     ・ピントや雲、極端な露出過多も疑ってください。",
+            "     •Also suspect focus, clouds, or extreme overexposure.",
+        )
+        .to_string(),
+    );
     out
 }
 
@@ -1347,14 +1467,14 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
                 }
             }
             let text: String = chars[i..k].iter().map(|&c| if c == '−' { '-' } else { c }).collect();
-            let v = text.parse::<f64>().map_err(|_| format!("数を読めません: {text}"))?;
+            let v = text.parse::<f64>().map_err(|_| trf!("数を読めません: {text}", "Cannot read the number: {text}"))?;
             out.push(Tok::UFloat(v));
             i = k;
             continue;
         }
         if j > i {
             let text: String = chars[i..j].iter().collect();
-            let v = text.parse::<f64>().map_err(|_| format!("数を読めません: {text}"))?;
+            let v = text.parse::<f64>().map_err(|_| trf!("数を読めません: {text}", "Cannot read the number: {text}"))?;
             out.push(Tok::UInt(v));
             i = j;
             continue;
@@ -1428,7 +1548,11 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
             i += 1;
             continue;
         }
-        return Err(format!("読めない文字があります ({} 文字目の '{c}')", i + 1));
+        return Err(trf!(
+            "読めない文字があります ({} 文字目の '{c}')",
+            "Unreadable character ('{c}' at position {})",
+            i + 1
+        ));
     }
     Ok(out)
 }
@@ -1497,11 +1621,11 @@ fn parse_angle_deg(s: &str) -> Result<f64, String> {
         _ => (1.0, body, 0),
     };
     if body.is_empty() {
-        return Err("数がありません".to_string());
+        return Err(tr("数がありません", "No number found").to_string());
     }
     let (val, unit) = if let Some(v) = sexa(body, Tok::Hour) {
         if dir_kind == 2 {
-            return Err("時分秒に N・S は付けられません".to_string());
+            return Err(tr("時分秒に N・S は付けられません", "N/S cannot be attached to hours/minutes/seconds").to_string());
         }
         (v, Some(AngUnit::Hour))
     } else if let Some(v) = sexa(body, Tok::Degree) {
@@ -1516,11 +1640,15 @@ fn parse_angle_deg(s: &str) -> Result<f64, String> {
         };
         match generic(head) {
             Some(v) => (v, unit),
-            None => return Err("書式が正しくありません".to_string()),
+            None => return Err(tr("書式が正しくありません", "Invalid format").to_string()),
         }
     };
     let Some(unit) = unit else {
-        return Err("単位がありません(例: 04h07m38.9s・+41d59m10s・61.912d)".to_string());
+        return Err(tr(
+            "単位がありません(例: 04h07m38.9s・+41d59m10s・61.912d)",
+            "No unit (e.g. 04h07m38.9s, +41d59m10s, 61.912d)",
+        )
+        .to_string());
     };
     let sgn = sign * dir;
     let value = match val {
@@ -1528,15 +1656,15 @@ fn parse_angle_deg(s: &str) -> Result<f64, String> {
         AngVal::Tuple(t) => {
             let a0 = sgn * t[0];
             if unit == AngUnit::Hour && !(-24.0 < a0 && a0 < 24.0) && a0.abs() != 24.0 {
-                return Err(format!("時が 24 を超えています ({})", fmt_g(a0)));
+                return Err(trf!("時が 24 を超えています ({})", "Hours exceed 24 ({})", fmt_g(a0)));
             }
             if !(0.0..60.0).contains(&t[1]) && t[1] != 60.0 {
-                return Err(format!("分は 0〜60 で入れてください ({})", fmt_g(t[1])));
+                return Err(trf!("分は 0〜60 で入れてください ({})", "Minutes must be between 0 and 60 ({})", fmt_g(t[1])));
             }
             let mut a = a0.abs() + t[1] / 60.0;
             if let Some(&sec) = t.get(2) {
                 if !(0.0..60.0).contains(&sec) && sec != 60.0 {
-                    return Err(format!("秒は 0〜60 で入れてください ({})", fmt_g(sec)));
+                    return Err(trf!("秒は 0〜60 で入れてください ({})", "Seconds must be between 0 and 60 ({})", fmt_g(sec)));
                 }
                 a += sec / 3600.0;
             }
@@ -1589,15 +1717,27 @@ pub fn parse_coords(ra: &str, dec: &str) -> Result<(f64, f64), String> {
     let (ra, dec) = (to_halfwidth(ra), to_halfwidth(dec));
     // astropy: 末尾が N・S の文字列から経度は作らない、E・W から緯度は作らない
     if ra.ends_with(['N', 'S']) {
-        return Err("赤経: 末尾の N・S は赤緯にしか付けられません".to_string());
+        return Err(tr(
+            "赤経: 末尾の N・S は赤緯にしか付けられません",
+            "RA: a trailing N/S can only be used for Dec",
+        )
+        .to_string());
     }
     if dec.ends_with(['E', 'W']) {
-        return Err("赤緯: 末尾の E・W は赤経にしか付けられません".to_string());
+        return Err(tr(
+            "赤緯: 末尾の E・W は赤経にしか付けられません",
+            "Dec: a trailing E/W can only be used for RA",
+        )
+        .to_string());
     }
-    let r = parse_angle_deg(&ra).map_err(|e| format!("赤経: {e}"))?;
-    let d = parse_angle_deg(&dec).map_err(|e| format!("赤緯: {e}"))?;
+    let r = parse_angle_deg(&ra).map_err(|e| trf!("赤経: {e}", "RA: {e}"))?;
+    let d = parse_angle_deg(&dec).map_err(|e| trf!("赤緯: {e}", "Dec: {e}"))?;
     if d.abs() > 90.0 {
-        return Err(format!("赤緯は -90°〜+90° の範囲で入れてください ({}°)", fmt_g(d)));
+        return Err(trf!(
+            "赤緯は -90°〜+90° の範囲で入れてください ({}°)",
+            "Dec must be between -90° and +90° ({}°)",
+            fmt_g(d)
+        ));
     }
     Ok((wrap_longitude(r), d))
 }

@@ -67,7 +67,7 @@ fn poly_lstsq(
         s = s.max(a).max(b);
     }
     if bad {
-        return Err("フィットに使う点に有限でない値がある".to_string());
+        return Err(zahyou_i18n::tr("フィットに使う点に有限でない値がある", "The points used for the fit contain non-finite values").to_string());
     }
     let mut a = vec![0.0f64; n * k];
     let mut b = vec![0.0f64; n * 2];
@@ -82,7 +82,10 @@ fn poly_lstsq(
         b[n + i] = t[i][1] * sw;
     }
     let sol = lstsq_qr(&mut a, n, k, &mut b, 2).map_err(|rank| {
-        format!("多項式(次数 {order})をフィットするには点が足りないか、並びが縮退している(項 {k}、階数 {rank})")
+        zahyou_i18n::trf!(
+            "多項式(次数 {order})をフィットするには点が足りないか、並びが縮退している(項 {k}、階数 {rank})",
+            "Not enough points to fit a polynomial (order {order}), or they are degenerate (terms {k}, rank {rank})"
+        )
     })?;
     let m = order + 1;
     let mut c0 = vec![0.0f64; m * m];
@@ -115,12 +118,20 @@ pub(crate) fn fit_wcs_lsq(
 ) -> Result<Wcs, String> {
     let n = field.len();
     if n != stars.len() {
-        return Err(format!("画像の点と星の数が合わない(画像 {n}、星 {})", stars.len()));
+        return Err(zahyou_i18n::trf!(
+            "画像の点と星の数が合わない(画像 {n}、星 {})",
+            "The image point count and star count differ (image {n}, stars {})",
+            stars.len()
+        ));
     }
     if let Some(w) = weights
         && w.len() != n
     {
-        return Err(format!("重みの数が合わない(重み {}、点 {n})", w.len()));
+        return Err(zahyou_i18n::trf!(
+            "重みの数が合わない(重み {}、点 {n})",
+            "The weight count differs from the point count (weights {}, points {n})",
+            w.len()
+        ));
     }
     let mut w = vec![0.0f64; n];
     let mut f = vec![[0.0f64; 2]; n];
@@ -136,7 +147,7 @@ pub(crate) fn fit_wcs_lsq(
         }
     }
     if !w.iter().any(|&x| x > 0.0) {
-        return Err("重みが正の点が無い".to_string());
+        return Err(zahyou_i18n::tr("重みが正の点が無い", "No points have a positive weight").to_string());
     }
     let crpix = match crpix {
         Some(c) => c,
@@ -160,18 +171,22 @@ pub(crate) fn fit_wcs_lsq(
                 }
             }
             if (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt() < 1e-12 {
-                return Err("星の重みつきの和が 0(接点を決められない)".to_string());
+                return Err(zahyou_i18n::tr(
+                    "星の重みつきの和が 0(接点を決められない)",
+                    "The weighted sum of the stars is 0 (cannot determine the tangent point)",
+                )
+                .to_string());
             }
             c
         }
     };
     let mut r = normalize3(crval);
     if !(r.iter().all(|x| x.is_finite()) && crpix.iter().all(|x| x.is_finite())) {
-        return Err("接点か CRPIX が有限でない".to_string());
+        return Err(zahyou_i18n::tr("接点か CRPIX が有限でない", "The tangent point or CRPIX is not finite").to_string());
     }
     let order = sip_order.max(1);
     if order >= zahyou_wcs::MAX_SIP_ORDER {
-        return Err(format!("SIP の次数 {sip_order} が大きすぎる"));
+        return Err(zahyou_i18n::trf!("SIP の次数 {sip_order} が大きすぎる", "The SIP order {sip_order} is too large"));
     }
     let u: Vec<f64> = f.iter().map(|p| p[0] - crpix[0]).collect();
     let v: Vec<f64> = f.iter().map(|p| p[1] - crpix[1]).collect();
@@ -202,7 +217,11 @@ pub(crate) fn fit_wcs_lsq(
         let m = order + 1;
         cd = [[coef[0][m], coef[0][1]], [coef[1][m], coef[1][1]]];
         if !(det2(&cd).abs() >= 1e-300) || !coef.iter().flatten().all(|x| x.is_finite()) {
-            return Err("CD が特異(点が一直線に並んでいる)".to_string());
+            return Err(zahyou_i18n::tr(
+                "CD が特異(点が一直線に並んでいる)",
+                "The CD matrix is singular (the points are collinear)",
+            )
+            .to_string());
         }
         // 定数項 = CRPIX が写る (ξ, η)。画素に直して十分小さければ終わり
         let sol = solve2(&cd, [coef[0][0], coef[1][0]]);
@@ -215,12 +234,15 @@ pub(crate) fn fit_wcs_lsq(
         k += 1;
     }
     if !(left <= LSQ_FAIL_PX) {
-        return Err(format!("接点が定まりません({iterations} 回動かしても CRPIX に {left:.3e} px のずれが残る)"));
+        return Err(zahyou_i18n::trf!(
+            "接点が定まりません({iterations} 回動かしても CRPIX に {left:.3e} px のずれが残る)",
+            "The tangent point is not determined (a {left:.3e} px offset from CRPIX remains after {iterations} moves)"
+        ));
     }
     if order < 2 {
         return Ok(Wcs::tan(r, crpix, cd));
     }
-    let ci = inv2(&cd).ok_or_else(|| "CD が特異".to_string())?;
+    let ci = inv2(&cd).ok_or_else(|| zahyou_i18n::tr("CD が特異", "The CD matrix is singular").to_string())?;
     let m = order + 1;
     let mut a = vec![0.0f64; m * m];
     let mut b = vec![0.0f64; m * m];

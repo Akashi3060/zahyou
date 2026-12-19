@@ -39,6 +39,11 @@ const MAX_TICKS: i64 = 1000;
 /// 座標軸の名前(WCSAxes の軸名に当たる)。0 = 赤経、1 = 赤緯。
 pub const AXIS_LABELS: [&str; 2] = ["赤経 (RA)", "赤緯 (Dec)"];
 
+/// 図に書く軸の名前(言語に合わせる。0 = 赤経、1 = 赤緯)。
+pub fn axis_label(coord: usize) -> &'static str {
+    if coord == 0 { zahyou_i18n::tr("赤経 (RA)", "RA") } else { zahyou_i18n::tr("赤緯 (Dec)", "Dec") }
+}
+
 /// 図の枠の辺(画面で見た向き)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
@@ -1003,7 +1008,7 @@ pub fn grid_for_view(wcs: &Wcs, width: usize, height: usize, view: &View) -> Gri
             grid.labels.push(TickLabel { coord: c, side, pos: l.pos, text: s, world: l.world });
         }
         if any {
-            grid.axis_labels.push(AxisLabel { coord: c, side, text: AXIS_LABELS[c].to_string() });
+            grid.axis_labels.push(AxisLabel { coord: c, side, text: axis_label(c).to_string() });
         }
     }
     grid

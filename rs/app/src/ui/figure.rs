@@ -196,24 +196,24 @@ impl FigureView {
                 .max_rect(bar_rect.shrink2(vec2(2.0, 3.0)))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        if bar.button("全体").clicked() {
+        if bar.button(zahyou_i18n::tr("全体", "Fit")).clicked() {
             self.home();
         }
-        if bar.add_enabled(self.pos > 0, egui::Button::new("戻る")).clicked() {
+        if bar.add_enabled(self.pos > 0, egui::Button::new(zahyou_i18n::tr("戻る", "Back"))).clicked() {
             self.back();
         }
-        if bar.add_enabled(self.pos + 1 < self.history.len(), egui::Button::new("進む")).clicked() {
+        if bar.add_enabled(self.pos + 1 < self.history.len(), egui::Button::new(zahyou_i18n::tr("進む", "Forward"))).clicked() {
             self.forward();
         }
         bar.add_space(8.0);
-        if bar.add(egui::Button::new("移動").selected(self.tool == Tool::Pan)).clicked() {
+        if bar.add(egui::Button::new(zahyou_i18n::tr("移動", "Pan")).selected(self.tool == Tool::Pan)).clicked() {
             self.tool = if self.tool == Tool::Pan { Tool::None } else { Tool::Pan };
         }
-        if bar.add(egui::Button::new("拡大").selected(self.tool == Tool::Zoom)).clicked() {
+        if bar.add(egui::Button::new(zahyou_i18n::tr("拡大", "Zoom")).selected(self.tool == Tool::Zoom)).clicked() {
             self.tool = if self.tool == Tool::Zoom { Tool::None } else { Tool::Zoom };
         }
         bar.add_space(8.0);
-        if bar.button("画像を保存").clicked() {
+        if bar.button(zahyou_i18n::tr("画像を保存", "Save figure")).clicked() {
             action = Some(FigAction::Save);
         }
         if let Some([x, y]) = self.hover {

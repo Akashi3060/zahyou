@@ -261,18 +261,23 @@ pub fn solve_detailed(
 fn check_hint(hint: Option<(f64, f64, f64)>) -> Result<(), String> {
     let Some((ra, dec, rad)) = hint else { return Ok(()) };
     if !(ra.is_finite() && dec.is_finite() && rad.is_finite()) {
-        return Err(format!(
+        return Err(zahyou_i18n::trf!(
             "ヒントに数でない値があります(赤経 {}、赤緯 {}、半径 {})",
+            "The hint has non-numeric values (RA {}, Dec {}, radius {})",
             float_repr(ra),
             float_repr(dec),
             float_repr(rad)
         ));
     }
     if !(-90.0..=90.0).contains(&dec) {
-        return Err(format!("ヒントの赤緯 {}° が −90°〜+90° の外です", float_repr(dec)));
+        return Err(zahyou_i18n::trf!(
+            "ヒントの赤緯 {}° が −90°〜+90° の外です",
+            "The hint's Dec {}° is outside -90° to +90°",
+            float_repr(dec)
+        ));
     }
     if rad < 0.0 {
-        return Err(format!("ヒントの半径 {}° が負です", float_repr(rad)));
+        return Err(zahyou_i18n::trf!("ヒントの半径 {}° が負です", "The hint's radius {}° is negative", float_repr(rad)));
     }
     Ok(())
 }
@@ -306,8 +311,9 @@ pub(crate) fn solve_in(
         Ok(Some(f)) => ("solved", Ok(Some(f))),
         Ok(None) => ("unsolved", Ok(None)),
         Err(Abort::TimeUp) => {
-            log(&format!(
+            log(&zahyou_i18n::trf!(
                 "タイムアウト: quad {} 個・仮説 {} 個を試して解けず(対数オッズの最大 {:.1}、{:.1} 秒){}",
+                "Timeout: not solved after trying {} quads and {} hypotheses (max log-odds {:.1}, {:.1} s){}",
                 pyfmt::fmt_int(st.quads),
                 pyfmt::fmt_int(st.hyps),
                 st.logodds_max,
@@ -381,7 +387,9 @@ pub fn verify_wcs(
     params: &Params,
 ) -> Result<VerifyReport, String> {
     let store = verify::Store::new(catalog);
-    let files = catalog.series.get(&indexid).filter(|f| !f.is_empty()).ok_or_else(|| format!("系列 {indexid} のインデックスファイルがありません"))?;
+    let files = catalog.series.get(&indexid).filter(|f| !f.is_empty()).ok_or_else(|| {
+        zahyou_i18n::trf!("系列 {indexid} のインデックスファイルがありません", "Series {indexid} has no index files")
+    })?;
     let xy: Vec<[f64; 2]> = stars.iter().map(|s| [s.x, s.y]).collect();
     let flux: Vec<f64> = stars.iter().map(|s| s.flux).collect();
     let field = field::Field::new(&xy, Some(&flux), width as f64, height as f64, params);
@@ -407,15 +415,29 @@ pub fn verify_wcs(
     let mut gamma = 0.0;
     if let Some((qf, name, qi)) = quad {
         if qf.len() != qi.len() || !(3..=4).contains(&qf.len()) {
-            return Err(format!("quad の星の数が合いません(画像 {}、インデックス {})", qf.len(), qi.len()));
+            return Err(zahyou_i18n::trf!(
+                "quad の星の数が合いません(画像 {}、インデックス {})",
+                "The quad's star counts do not match (image {}, index {})",
+                qf.len(),
+                qi.len()
+            ));
         }
         if let Some(&bad) = qf.iter().find(|&&i| i >= xy.len()) {
-            return Err(format!("quad の画像の星の番号 {bad} が星の数 {} の外です", xy.len()));
+            return Err(zahyou_i18n::trf!(
+                "quad の画像の星の番号 {bad} が星の数 {} の外です",
+                "The quad's image star number {bad} is outside the star count {}",
+                xy.len()
+            ));
         }
         let fid = files
             .iter()
             .position(|&i| catalog.files[i].name == name)
-            .ok_or_else(|| format!("系列 {indexid} にインデックスファイル {name} がありません"))?;
+            .ok_or_else(|| {
+                zahyou_i18n::trf!(
+                    "系列 {indexid} にインデックスファイル {name} がありません",
+                    "Series {indexid} has no index file {name}"
+                )
+            })?;
         let (a, b) = (xy[qf[0]], xy[qf[1]]);
         h.dq = qf.len();
         h.qfield[..h.dq].copy_from_slice(qf);
@@ -426,8 +448,13 @@ pub fn verify_wcs(
         gamma = 1.0;
     }
     let res = verify::verify_one(&field, &sc, params, &h, verify::Proj::Wcs(wcs), None, gamma, true).map_err(|e| match e {
-        Abort::Corrupt { msg, .. } => format!("インデックスファイルが壊れています: {msg}"),
-        Abort::Unavailable { msg, .. } => format!("インデックスファイルを今は開けません: {msg}"),
+        Abort::Corrupt { msg, .. } => {
+            zahyou_i18n::trf!("インデックスファイルが壊れています: {msg}", "The index file is corrupt: {msg}")
+        }
+        Abort::Unavailable { msg, .. } => zahyou_i18n::trf!(
+            "インデックスファイルを今は開けません: {msg}",
+            "The index file cannot be opened right now: {msg}"
+        ),
         other => format!("{other:?}"),
     })?;
     Ok(VerifyReport {
@@ -512,7 +539,11 @@ pub fn solve_offline_detailed(
     // Python と同じく、途中で失敗しても(panic でも)呼ぶ側へは「解なし」で返す
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| offline::run(req, catalog, params, ctl)))
         .unwrap_or_else(|p| {
-            (ctl.log)(&format!("\n  ❌ オフライン解析が途中で失敗しました: panic: {}", offline::panic_text(&*p)));
+            (ctl.log)(&zahyou_i18n::trf!(
+                "\n  ❌ オフライン解析が途中で失敗しました: panic: {}",
+                "\n  ❌ Offline analysis failed partway: panic: {}",
+                offline::panic_text(&*p)
+            ));
             Ok(OfflineOutcome { stop: OfflineStop::Failed, ..Default::default() })
         });
     release_in_background(catalog);

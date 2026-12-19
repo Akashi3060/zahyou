@@ -12,6 +12,7 @@ use rayon::prelude::*;
 
 use crate::layout::{KdType, TreeLayout};
 use crate::pyfmt::float_repr;
+use zahyou_i18n::{tr, trf};
 
 /// 開くときの表の検査を並列にするチャンクの大きさ(u32 で 64 KiB = mmap のページ 16 枚)。
 const CHECK_CHUNK: usize = 16384;
@@ -61,7 +62,9 @@ pub(crate) enum Ints<'a> {
 impl<'a> Ints<'a> {
     /// バイト列を型付きのビューにする(位置が揃っていない・長さが合わないときは Err)。
     pub(crate) fn cast(bytes: &'a [u8], ty: KdType) -> Result<Ints<'a>, String> {
-        let err = |e: bytemuck::PodCastError| format!("表を整数の並びとして読めません({e:?})");
+        let err = |e: bytemuck::PodCastError| {
+            trf!("表を整数の並びとして読めません({e:?})", "Cannot read the table as a sequence of integers ({e:?})")
+        };
         Ok(match ty {
             KdType::U16 => Ints::U16(bytemuck::try_cast_slice(bytes).map_err(err)?),
             KdType::U32 => Ints::U32(bytemuck::try_cast_slice(bytes).map_err(err)?),
@@ -113,10 +116,11 @@ pub(crate) struct Tree<'a> {
 }
 
 fn sub(bytes: &[u8], off: u64, len: u64) -> Result<&[u8], String> {
-    let s = usize::try_from(off).map_err(|_| "表の位置がファイルの外です".to_string())?;
-    let n = usize::try_from(len).map_err(|_| "表の位置がファイルの外です".to_string())?;
-    let e = s.checked_add(n).ok_or_else(|| "表の位置がファイルの外です".to_string())?;
-    bytes.get(s..e).ok_or_else(|| "表の位置がファイルの外です".to_string())
+    let outside = || tr("表の位置がファイルの外です", "A table lies outside the file").to_string();
+    let s = usize::try_from(off).map_err(|_| outside())?;
+    let n = usize::try_from(len).map_err(|_| outside())?;
+    let e = s.checked_add(n).ok_or_else(outside)?;
+    bytes.get(s..e).ok_or_else(outside)
 }
 
 impl TreeMeta {
@@ -127,7 +131,7 @@ impl TreeMeta {
     pub(crate) fn build(name: &str, lay: &TreeLayout, bytes: &[u8]) -> Result<TreeMeta, String> {
         let d = lay.ndim;
         if d == 0 || d > 4 {
-            return Err(format!("{name} の木の次元 {d} は扱えません"));
+            return Err(trf!("{name} の木の次元 {d} は扱えません", "The tree dimension {d} of {name} is not supported"));
         }
         let nn = lay.nnodes;
         let levels = (usize::BITS - nn.leading_zeros()) as usize; // nn = 2^levels − 1
@@ -148,7 +152,11 @@ impl TreeMeta {
             .collect();
         let scale = rng[2 * d];
         if !(rng.iter().all(|v| v.is_finite()) && scale > 0.0) {
-            return Err(format!("{name} の木の範囲の表がおかしい(scale = {})", float_repr(scale)));
+            return Err(trf!(
+                "{name} の木の範囲の表がおかしい(scale = {})",
+                "The range table of the {name} tree is invalid (scale = {})",
+                float_repr(scale)
+            ));
         }
         let mut minval = [0.0; 4];
         minval[..d].copy_from_slice(&rng[..d]);
@@ -184,10 +192,13 @@ impl TreeMeta {
         let lr_ok = t.lr.par_chunks(CHECK_CHUNK).all(|c| c.is_sorted() && c.iter().all(|&v| (v as u64) < n))
             && (CHECK_CHUNK..t.lr.len()).step_by(CHECK_CHUNK).all(|i| t.lr[i - 1] <= t.lr[i]);
         if !lr_ok {
-            return Err(format!("{name} の木の葉の表(lr)がおかしい"));
+            return Err(trf!("{name} の木の葉の表(lr)がおかしい", "The leaf table (lr) of the {name} tree is invalid"));
         }
         if t.lr.last().map(|&v| v as u64) != Some(n - 1) {
-            return Err(format!("{name} の木の葉の表(lr)がデータの数と合いません"));
+            return Err(trf!(
+                "{name} の木の葉の表(lr)がデータの数と合いません",
+                "The leaf table (lr) of the {name} tree does not match the number of data points"
+            ));
         }
         // 分割次元(D = 3 なら 2 ビットで 0〜3 が表せるので、3 が無いことを確かめる)
         if (mask + 1) as usize > d {
@@ -197,7 +208,10 @@ impl TreeMeta {
                 Ints::U32(s) => s.par_chunks(CHECK_CHUNK).any(|c| c.iter().any(|&v| bad(v as u64))),
             };
             if found {
-                return Err(format!("{name} の木の分割の表に次元の外の値があります"));
+                return Err(trf!(
+                    "{name} の木の分割の表に次元の外の値があります",
+                    "The split table of the {name} tree has a value outside the dimensions"
+                ));
             }
         }
         Ok(meta)
@@ -205,9 +219,12 @@ impl TreeMeta {
 
     /// mmap したバイト列の上に型付きのビューを作る。
     pub(crate) fn view<'a>(&'a self, bytes: &'a [u8]) -> Result<Tree<'a>, String> {
-        let get = |(o, n): (usize, usize)| bytes.get(o..o + n).ok_or_else(|| "表の位置がファイルの外です".to_string());
-        let lr: &[u32] = bytemuck::try_cast_slice(get(self.lr)?)
-            .map_err(|e| format!("表を整数の並びとして読めません({e:?})"))?;
+        let get = |(o, n): (usize, usize)| bytes
+            .get(o..o + n)
+            .ok_or_else(|| tr("表の位置がファイルの外です", "A table lies outside the file").to_string());
+        let lr: &[u32] = bytemuck::try_cast_slice(get(self.lr)?).map_err(|e| {
+            trf!("表を整数の並びとして読めません({e:?})", "Cannot read the table as a sequence of integers ({e:?})")
+        })?;
         Ok(Tree {
             meta: self,
             lr,

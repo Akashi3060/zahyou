@@ -136,8 +136,8 @@ pub fn table(ui: &mut Ui, th: &Theme, rows: &[(&str, Option<bool>, String)]) {
     let head = Rect::from_min_size(rect.min, vec2(width, row_h));
     p.rect_filled(head.shrink(1.0), 0.0, th.tab_bg);
     let hf = fonts::bold(pt(9.0));
-    p.text(pos2(rect.min.x + 6.0, head.center().y), Align2::LEFT_CENTER, "項目", hf.clone(), th.ink);
-    p.text(pos2(rect.min.x + col0 + 6.0, head.center().y), Align2::LEFT_CENTER, "状態", hf, th.ink);
+    p.text(pos2(rect.min.x + 6.0, head.center().y), Align2::LEFT_CENTER, zahyou_i18n::tr("項目", "Item"), hf.clone(), th.ink);
+    p.text(pos2(rect.min.x + col0 + 6.0, head.center().y), Align2::LEFT_CENTER, zahyou_i18n::tr("状態", "Status"), hf, th.ink);
     p.line_segment([pos2(rect.min.x + col0, rect.min.y + 2.0), pos2(rect.min.x + col0, head.max.y - 2.0)], Stroke::new(1.0_f32, th.border));
     let f = FontId::proportional(pt(10.0));
     for (i, (name, ok, text)) in rows.iter().enumerate() {

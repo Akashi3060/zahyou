@@ -69,7 +69,7 @@ impl<'a> Store<'a> {
             }
         }
         let Some(r) = cell.get() else {
-            return Err(Abort::Corrupt { file: i, msg: format!("{name}: インデックスファイルを開けません") });
+            return Err(Abort::Corrupt { file: i, msg: zahyou_i18n::trf!("{name}: インデックスファイルを開けません", "{name}: cannot open the index file") });
         };
         match r {
             Ok(d) => Ok(d),
