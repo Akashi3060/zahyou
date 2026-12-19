@@ -49,7 +49,11 @@ pub fn prerelease_suffix() -> String {
 
 /// ウィンドウのタイトル(例「zahyou v8 — 天体画像から目標への向きを求める」、β版なら「zahyou v8-beta.1 (β版) — …」)
 pub fn window_title() -> String {
-    format!("zahyou {APP_VER}{} — 天体画像から目標への向きを求める", prerelease_suffix())
+    zahyou_i18n::trf!(
+        "zahyou {APP_VER}{} — 天体画像から目標への向きを求める",
+        "zahyou {APP_VER}{} — find the orientation of an astronomical image",
+        prerelease_suffix()
+    )
 }
 
 /// プロセスが始まってからの時間 [ms](最初の描画までの時間を測る)
@@ -61,6 +65,10 @@ fn main() -> ExitCode {
     let _ = START.set(Instant::now());
     ui::worker::install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
+    // --lang ja|en: 設定の言語より優先する(撮影・自己診断を英語で回す)
+    if let Some(l) = arg_value(&args, "--lang").and_then(|v| zahyou_i18n::Lang::from_key(&v)) {
+        zahyou_i18n::force_lang(l);
+    }
     let code = if has(&args, "--update-check") || has(&args, "--update-apply") {
         ui::cli::update_cli(&args)
     } else if has(&args, "--engine-check") {
@@ -91,6 +99,10 @@ fn run_gui(args: &[String]) -> i32 {
     if shooting {
         // 撮影では利用者の設定(gui.json)を読み書きしない
         ui::cli::isolate_settings();
+    }
+    // ウィンドウのタイトルを作る前に、保存した言語にする
+    if !zahyou_i18n::is_forced() {
+        zahyou_i18n::set_lang(ui::settings::Settings::load().lang);
     }
     let size = arg_value(args, "--size")
         .and_then(|s| {
@@ -145,16 +157,20 @@ fn run_gui(args: &[String]) -> i32 {
         Err((msg, detail)) => {
             // 一度でも描けたあとの panic は、画面の不具合(開き直さない)
             if FRAME_SHOWN.load(std::sync::atomic::Ordering::Relaxed) {
-                eprintln!("画面が止まりました: {msg}");
+                eprintln!("{}", zahyou_i18n::trf!("画面が止まりました: {msg}", "The window stopped: {msg}"));
                 if !shooting {
-                    tell_failure(&format!("zahyou の画面が止まりました。\n\n{msg}\n{}", detail.join("\n")));
+                    tell_failure(&zahyou_i18n::trf!(
+                        "zahyou の画面が止まりました。\n\n{msg}\n{}",
+                        "The zahyou window stopped.\n\n{msg}\n{}",
+                        detail.join("\n")
+                    ));
                 }
                 return 1;
             }
             format!("{msg} ({})", detail.join(" / "))
         }
     };
-    eprintln!("画面を開けませんでした ({}): {why}", choice.label());
+    eprintln!("{}", zahyou_i18n::trf!("画面を開けませんでした ({}): {why}", "Could not open the window ({}): {why}", choice.label()));
     // これまでに開けなかった描き方(開き直した先なら、前のプロセスの分も環境変数で受け取る)
     let mut tried: Vec<String> = if choice.step.is_some_and(|k| k > 0) {
         std::env::var(RENDER_FAILED_ENV).ok().map(|s| s.lines().map(String::from).collect()).unwrap_or_default()
@@ -162,7 +178,10 @@ fn run_gui(args: &[String]) -> i32 {
         Vec::new()
     };
     tried.push(format!("{}: {}", choice.label(), one_line(&why)));
-    let advice = "グラフィックスのドライバーを更新してください。\nリモート デスクトップや仮想マシンの中では開けないことがあります。";
+    let advice = zahyou_i18n::tr(
+        "グラフィックスのドライバーを更新してください。\nリモート デスクトップや仮想マシンの中では開けないことがあります。",
+        "Please update your graphics driver.\nThe window may not open inside Remote Desktop or a virtual machine.",
+    );
     // 開けなければ RENDER_ORDER の次の描き方で開き直す(winit のイベントループは 1 プロセスに 1 回しか作れないので、
     // 起動し直す)。開き直した先でも開けなければ、そちらがさらに次を試すか、全部の理由を知らせる
     if let Some(k) = choice.next_step() {
@@ -174,8 +193,9 @@ fn run_gui(args: &[String]) -> i32 {
             Err(e) => {
                 if !shooting {
                     let (b, g) = RENDER_ORDER[k];
-                    tell_failure(&format!(
+                    tell_failure(&zahyou_i18n::trf!(
                         "zahyou の画面を開けませんでした。\n{}\n{} で開き直そうとしましたが、起動できませんでした ({e})。\n\n{advice}",
+                        "Could not open the zahyou window.\n{}\nTried to reopen with {} but it failed to start ({e}).\n\n{advice}",
                         tried.join("\n"),
                         label_of(b, g)
                     ));
@@ -185,7 +205,11 @@ fn run_gui(args: &[String]) -> i32 {
         }
     }
     if !shooting {
-        tell_failure(&format!("zahyou の画面を開けませんでした。\n{}\n\n{advice}", tried.join("\n")));
+        tell_failure(&zahyou_i18n::trf!(
+            "zahyou の画面を開けませんでした。\n{}\n\n{advice}",
+            "Could not open the zahyou window.\n{}\n\n{advice}",
+            tried.join("\n")
+        ));
     }
     1
 }
@@ -338,7 +362,7 @@ impl RenderChoice {
                     .iter()
                     .find(|a| a.get_info().device_type == wgpu::DeviceType::Cpu)
                     .cloned()
-                    .ok_or_else(|| "ソフトウェアの描画 (WARP) が見つかりません".to_string())
+                    .ok_or_else(|| zahyou_i18n::tr("ソフトウェアの描画 (WARP) が見つかりません", "Software rendering (WARP) was not found").to_string())
             }))
         } else {
             None
@@ -378,7 +402,7 @@ impl RenderChoice {
 /// 描き方の名前
 fn label_of(b: Backend, g: GpuPick) -> &'static str {
     match (b, g) {
-        (Backend::Dx12, GpuPick::Warp) => "DirectX 12 (ソフトウェア描画 WARP)",
+        (Backend::Dx12, GpuPick::Warp) => zahyou_i18n::tr("DirectX 12 (ソフトウェア描画 WARP)", "DirectX 12 (software rendering WARP)"),
         (Backend::Dx12, _) => "DirectX 12",
         (Backend::Glow, _) => "OpenGL",
     }
@@ -412,14 +436,20 @@ pub fn describe_renderer(cc: &eframe::CreationContext<'_>) -> String {
     if let Some(rs) = &cc.wgpu_render_state {
         let i = rs.adapter.get_info();
         let driver = format!("{} {}", i.driver, i.driver_info);
-        return format!("DirectX 12 / {} ({:?}, ドライバー {})", i.name, i.device_type, driver.trim());
+        return zahyou_i18n::trf!(
+            "DirectX 12 / {} ({:?}, ドライバー {})",
+            "DirectX 12 / {} ({:?}, driver {})",
+            i.name,
+            i.device_type,
+            driver.trim()
+        );
     }
     if let Some(gl) = &cc.gl {
         use eframe::glow::HasContext;
         let v = gl.version();
         return format!("OpenGL {}.{}{} / {}", v.major, v.minor, if v.is_embedded { " ES" } else { "" }, v.vendor_info);
     }
-    "不明".into()
+    zahyou_i18n::tr("不明", "unknown").into()
 }
 
 /// 一度でも画面を描いたか(描いたあとの panic は開き直さない)

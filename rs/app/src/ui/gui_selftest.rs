@@ -9,6 +9,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Pos2, RawInput, Rect, vec2};
+use zahyou_i18n::{tr, trf};
 
 use super::app::{Options, TopTab, ZahyouApp};
 use super::fonts;
@@ -61,15 +62,15 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
     let app = ZahyouApp::new(&ctx, report, opts);
     let mut rig = Rig { ctx, app, size: vec2(1180.0, 780.0) };
     rig.frame();
-    check("画面が組み立てられる", true, String::new());
-    check("日本語のフォントを読める", rig.app.fonts.ui.is_some(), rig.app.fonts.summary());
+    check(tr("画面が組み立てられる", "The window is built"), true, String::new());
+    check(tr("日本語のフォントを読める", "A Japanese font can be loaded"), rig.app.fonts.ui.is_some(), rig.app.fonts.summary());
     // ［解析］の枠の API キーの欄(値は出さない。長さと既定のキーとの一致だけ)
     let (ok, msg) = super::run_tab::api_key_selftest(&rig.app);
-    check("API キーの欄がある", ok, msg);
+    check(tr("API キーの欄がある", "The API key field exists"), ok, msg);
 
     let surveyed = rig.pump(120.0, |a| a.env_state.is_some());
     let ready = rig.app.env_state.as_ref().is_some_and(|s| s.ready);
-    check("準備タブの表が埋まる", surveyed && rig.app.env_rows[2].0.is_some(), rig.app.lbl_env.clone());
+    check(tr("準備タブの表が埋まる", "The Setup tab table is filled in"), surveyed && rig.app.env_rows[2].0.is_some(), rig.app.lbl_env.clone());
 
     if image.exists() {
         rig.app.s.image = image.display().to_string();
@@ -86,16 +87,27 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
         let a = &rig.app;
         let shown = a.vals.iter().all(|v| v != "—" && !v.is_empty());
         check(
-            "画面から解析を通せる",
+            tr("画面から解析を通せる", "An analysis can be run from the window"),
             refused.is_none() && done && shown,
             match &refused {
-                Some(m) => format!("始められませんでした: {}", m.replace('\n', " ")),
-                None => format!("{:.1} 秒 / {} / {} / {}", t0.elapsed().as_secs_f64(), a.vals[0], a.vals[1], a.vals[2]),
+                Some(m) => trf!("始められませんでした: {}", "Could not start: {}", m.replace('\n', " ")),
+                None => trf!(
+                    "{:.1} 秒 / {} / {} / {}",
+                    "{:.1} s / {} / {} / {}",
+                    t0.elapsed().as_secs_f64(),
+                    a.vals[0],
+                    a.vals[1],
+                    a.vals[2]
+                ),
             },
         );
         let n = a.figs.iter().filter(|f| f.is_some()).count();
-        check("図が 2 枚貼られる", n == 2, format!("{n} 枚"));
-        check("結果がステータスバーに残る", a.status.contains("解析できました"), format!("{:?}", a.status));
+        check(tr("図が 2 枚貼られる", "Two figures are placed"), n == 2, trf!("{n} 枚", "{n} figures"));
+        check(
+            tr("結果がステータスバーに残る", "The result stays in the status bar"),
+            a.status.contains(tr("解析できました", "Analysis finished")),
+            format!("{:?}", a.status),
+        );
         // 図を描けること(両方のタブを表示してみる。テクスチャの段階づくり・タイル分け)
         let r = super::worker::guarded(|| {
             for t in [super::settings::ResultTab::Orig, super::settings::ResultTab::NorthUp] {
@@ -104,9 +116,9 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
                 rig.frame();
             }
         });
-        check("図を表示できる", r.is_ok(), r.err().map(|e| e.0).unwrap_or_default());
+        check(tr("図を表示できる", "The figures can be displayed"), r.is_ok(), r.err().map(|e| e.0).unwrap_or_default());
     } else {
-        check("画像がある", false, image.display().to_string());
+        check(tr("画像がある", "The image exists"), false, image.display().to_string());
     }
 
     // --- 部品がウィンドウの中・枠の中にあること(いちばん小さいウィンドウでも) ---
@@ -126,7 +138,7 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
                     outside.push(format!("{} ({:.0}x{:.0})", p.name, size.x, size.y));
                 }
                 if p.frame.is_positive() && !p.frame.expand(1.0).contains_rect(p.rect) {
-                    over.push(format!("{} (右端 {:.0} > 枠 {:.0})", p.name, p.rect.max.x, p.frame.max.x));
+                    over.push(trf!("{} (右端 {:.0} > 枠 {:.0})", "{} (right edge {:.0} > frame {:.0})", p.name, p.rect.max.x, p.frame.max.x));
                 }
             }
         }
@@ -134,16 +146,17 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
     rig.app.scroll_left_end = false;
     outside.dedup();
     over.dedup();
-    check("部品がウィンドウの中にある", outside.is_empty(), outside.join(" / ").chars().take(90).collect());
-    check("枠からはみ出た部品が無い", over.is_empty(), over.join(" / ").chars().take(90).collect());
+    check(tr("部品がウィンドウの中にある", "All widgets are inside the window"), outside.is_empty(), outside.join(" / ").chars().take(90).collect());
+    check(tr("枠からはみ出た部品が無い", "No widget overflows its frame"), over.is_empty(), over.join(" / ").chars().take(90).collect());
     rig.app.tab = TopTab::Run;
     rig.frame();
     let bar = rig.app.placed.iter().find(|p| p.name == "配色ボタン").map(|p| p.rect);
     let win = Rect::from_min_size(Pos2::ZERO, rig.size);
     check(
-        "下のバーがウィンドウの中にある",
+        tr("下のバーがウィンドウの中にある", "The bottom bar is inside the window"),
         bar.is_some_and(|b| win.contains_rect(b)),
-        bar.map(|b| format!("ボタン下端 {:.0} / ウィンドウ {:.0}", b.max.y, win.max.y)).unwrap_or_else(|| "置かれていない".into()),
+        bar.map(|b| trf!("ボタン下端 {:.0} / ウィンドウ {:.0}", "button bottom {:.0} / window {:.0}", b.max.y, win.max.y))
+            .unwrap_or_else(|| tr("置かれていない", "not placed").into()),
     );
 
     // --- 明→暗→明 ---
@@ -159,8 +172,8 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
         rig.app.s.theme
     });
     match r {
-        Ok(t) => check("配色を切り替えられる", true, format!("最後は {}", t.key())),
-        Err((m, _)) => check("配色を切り替えられる", false, m),
+        Ok(t) => check(tr("配色を切り替えられる", "The color theme can be switched"), true, trf!("最後は {}", "last: {}", t.key())),
+        Err((m, _)) => check(tr("配色を切り替えられる", "The color theme can be switched"), false, m),
     }
     out
 }

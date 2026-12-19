@@ -899,16 +899,18 @@ impl PassedOver {
     pub fn note(&self) -> String {
         let mut s = String::new();
         if self.short > 0 {
-            s.push_str(&format!(
+            s.push_str(&zahyou_i18n::trf!(
                 "。改良の後の対数オッズが足りず見送った候補 {} 件(最大 {:.1}、要った値 {:.1})",
+                ". {} candidates skipped because the log-odds after refinement fell short (max {:.1}, needed {:.1})",
                 crate::pyfmt::fmt_int(self.short),
                 self.short_best,
                 self.short_need
             ));
         }
         if self.nogain > 0 {
-            s.push_str(&format!(
+            s.push_str(&zahyou_i18n::trf!(
                 "。tune-up で一致が増えず見送った候補 {} 件(改良の後の対数オッズの最大 {:.1})",
+                ". {} candidates skipped because tune-up added no matches (max log-odds after refinement {:.1})",
                 crate::pyfmt::fmt_int(self.nogain),
                 self.nogain_best
             ));

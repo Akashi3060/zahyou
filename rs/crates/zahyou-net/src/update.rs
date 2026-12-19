@@ -43,6 +43,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use zahyou_i18n::{tr, trf};
 
 pub const REPO: &str = "Akashi3060/zahyou";
 /// 最新の正式版(プレリリース・下書きを含まない)
@@ -168,7 +169,7 @@ pub fn prerelease_label(version: &str) -> Option<&'static str> {
     if is_dev_version(version) {
         return None;
     }
-    parse_version(version).filter(Version::is_prerelease).map(|_| "β版")
+    parse_version(version).filter(Version::is_prerelease).map(|_| tr("β版", "beta"))
 }
 
 /// latest の URL(…/releases/latest)から一覧の URL(…/releases?per_page=100)を作る。
@@ -249,7 +250,7 @@ pub fn sha256_file(path: &Path, stop: &dyn Fn() -> bool) -> Result<Option<String
 
 /// GitHub の API の応答からアセットを取り出す(Python の `latest()`)。
 pub fn parse_release(json: &str) -> Result<ReleaseInfo, String> {
-    let data: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("応答を読めません ({e})"))?;
+    let data: serde_json::Value = serde_json::from_str(json).map_err(|e| trf!("応答を読めません ({e})", "Cannot read the response ({e})"))?;
     release_from_value(&data)
 }
 
@@ -261,11 +262,11 @@ fn release_from_value(data: &serde_json::Value) -> Result<ReleaseInfo, String> {
         .get("assets")
         .and_then(|a| a.as_array())
         .and_then(|a| a.iter().find(|x| x.get("name").and_then(|n| n.as_str()) == Some(ASSET)))
-        .ok_or_else(|| format!("{ASSET} が Releases にありません。"))?;
+        .ok_or_else(|| trf!("{ASSET} が Releases にありません。", "{ASSET} is not in Releases."))?;
     let url = asset
         .get("browser_download_url")
         .and_then(|x| x.as_str())
-        .ok_or("アセットに browser_download_url がありません")?
+        .ok_or(tr("アセットに browser_download_url がありません", "The asset has no browser_download_url"))?
         .to_string();
     let digest = s(asset, "digest");
     Ok(ReleaseInfo {
@@ -314,8 +315,11 @@ pub struct PrereleaseChoice {
 /// プレリリースかどうか(prerelease)は問わない(β版の利用者は次のβ版も正式版も受け取る)。
 /// 一覧として読めない応答だけをエラーにする(1 件ずつの壊れは、その 1 件を使わないだけ)。
 pub fn select_prerelease_update(json: &str, current: &Version) -> Result<PrereleaseChoice, String> {
-    let data: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("応答を読めません ({e})"))?;
-    let list = data.as_array().ok_or("応答を読めません (Releases の一覧ではありません)")?;
+    let data: serde_json::Value = serde_json::from_str(json).map_err(|e| trf!("応答を読めません ({e})", "Cannot read the response ({e})"))?;
+    let list = data.as_array().ok_or(tr(
+        "応答を読めません (Releases の一覧ではありません)",
+        "Cannot read the response (not a list of Releases)",
+    ))?;
     let mut out = PrereleaseChoice::default();
     let mut best: Option<Version> = None;
     let mut pending: Option<Version> = None;
@@ -377,7 +381,10 @@ pub fn check_update(current_exe: &Path, version: &str, stop: &dyn Fn() -> bool) 
 /// `api_url` は latest の URL。β版の一覧は [`releases_list_url`] でそこから作る。
 pub fn check_update_at(api_url: &str, current_exe: &Path, version: &str, timeout: Duration, stop: &dyn Fn() -> bool) -> UpdateCheck {
     if is_dev_version(version) {
-        return UpdateCheck::simple(UpdateState::Dev, "試作版のため更新の確認はしません。");
+        return UpdateCheck::simple(
+            UpdateState::Dev,
+            tr("試作版のため更新の確認はしません。", "This is a development build, so updates are not checked."),
+        );
     }
     let current = parse_version(version);
     if let Some(cur) = current.as_ref().filter(|v| v.is_prerelease()) {
@@ -393,7 +400,11 @@ pub fn check_update_at(api_url: &str, current_exe: &Path, version: &str, timeout
     {
         let mut out = UpdateCheck::simple(
             UpdateState::UpToDate,
-            &format!("最新版です ({version})。公開されている最新版 {} より新しいバージョンを使っています。", info.tag),
+            &trf!(
+                "最新版です ({version})。公開されている最新版 {} より新しいバージョンを使っています。",
+                "You are up to date ({version}). This is newer than the latest published version, {}.",
+                info.tag
+            ),
         );
         out.release = Some(info);
         return out;
@@ -405,7 +416,10 @@ pub fn check_update_at(api_url: &str, current_exe: &Path, version: &str, timeout
 fn cannot_check(e: &str) -> UpdateCheck {
     UpdateCheck::simple(
         UpdateState::Error,
-        &format!("更新を確認できませんでした ({e})。インターネットにつながっているか確かめてください。"),
+        &trf!(
+            "更新を確認できませんでした ({e})。インターネットにつながっているか確かめてください。",
+            "Could not check for updates ({e}). Please make sure you are connected to the internet."
+        ),
     )
 }
 
@@ -426,11 +440,14 @@ fn check_prerelease(
         return compare_with_release(info, current_exe, stop);
     }
     let mut message = match &choice.same {
-        Some(r) => format!("最新版です ({} / {} 版)。", r.tag, r.updated),
-        None => format!("最新版です ({version})。"),
+        Some(r) => trf!("最新版です ({} / {} 版)。", "You are up to date ({} / {}).", r.tag, r.updated),
+        None => trf!("最新版です ({version})。", "You are up to date ({version})."),
     };
     if let Some(p) = &choice.pending {
-        message.push_str(&format!(" {p} は公開の準備中です ({ASSET} がまだありません)。"));
+        message.push_str(&trf!(
+            " {p} は公開の準備中です ({ASSET} がまだありません)。",
+            " {p} is being prepared for release ({ASSET} is not available yet)."
+        ));
     }
     let mut out = UpdateCheck::simple(UpdateState::UpToDate, &message);
     out.release = choice.same;
@@ -442,7 +459,14 @@ fn compare_with_release(info: ReleaseInfo, current_exe: &Path, stop: &dyn Fn() -
     let here_size = match std::fs::metadata(current_exe) {
         Ok(m) => m.len(),
         Err(e) => {
-            return UpdateCheck::simple(UpdateState::Error, &format!("動いている exe を読めません ({}: {e})", current_exe.display()));
+            return UpdateCheck::simple(
+                UpdateState::Error,
+                &trf!(
+                    "動いている exe を読めません ({}: {e})",
+                    "Cannot read the running exe ({}: {e})",
+                    current_exe.display()
+                ),
+            );
         }
     };
     let mut out = UpdateCheck::simple(UpdateState::Error, "");
@@ -454,8 +478,13 @@ fn compare_with_release(info: ReleaseInfo, current_exe: &Path, stop: &dyn Fn() -
                 out.here_sha256 = Some(h);
                 same
             }
-            Ok(None) => return UpdateCheck::simple(UpdateState::Cancelled, "中止しました。"),
-            Err(e) => return UpdateCheck::simple(UpdateState::Error, &format!("動いている exe を読めません ({e})")),
+            Ok(None) => return UpdateCheck::simple(UpdateState::Cancelled, tr("中止しました。", "Stopped.")),
+            Err(e) => {
+                return UpdateCheck::simple(
+                    UpdateState::Error,
+                    &trf!("動いている exe を読めません ({e})", "Cannot read the running exe ({e})"),
+                );
+            }
         }
     } else {
         // digest が無い API のとき
@@ -463,10 +492,16 @@ fn compare_with_release(info: ReleaseInfo, current_exe: &Path, stop: &dyn Fn() -
     };
     if same {
         out.state = UpdateState::UpToDate;
-        out.message = format!("最新版です ({} / {} 版)。", info.tag, info.updated);
+        out.message = trf!("最新版です ({} / {} 版)。", "You are up to date ({} / {}).", info.tag, info.updated);
     } else {
         out.state = UpdateState::Available;
-        out.message = format!("新しいバージョンがあります: {} ({} 版 / {:.0} MB)", info.tag, info.updated, info.size as f64 / 1e6);
+        out.message = trf!(
+            "新しいバージョンがあります: {} ({} 版 / {:.0} MB)",
+            "A new version is available: {} ({} / {:.0} MB)",
+            info.tag,
+            info.updated,
+            info.size as f64 / 1e6
+        );
         out.blocked = update_blocked_reason(current_exe);
     }
     out.release = Some(info);
@@ -480,8 +515,9 @@ pub fn update_blocked_reason(current_exe: &Path) -> Option<String> {
     let r = std::fs::write(&probe, b"0").and_then(|_| std::fs::remove_file(&probe));
     match r {
         Ok(()) => None,
-        Err(e) => Some(format!(
+        Err(e) => Some(trf!(
             "{} に書き込めないので、この場所では入れ替えられません ({e})。書ける場所へ移してから、もう一度お試しください。",
+            "Cannot write to {}, so the update cannot be applied here ({e}). Move the app to a writable folder and try again.",
             dir.display()
         )),
     }
@@ -522,10 +558,15 @@ pub fn download_update_opts(
     }
     let dest = with_suffix(current_exe, ".new");
     let total = info.size;
-    log(&format!("新しいバージョンをダウンロードしています ({:.0} MB)...", total as f64 / 1e6));
+    log(&trf!(
+        "新しいバージョンをダウンロードしています ({:.0} MB)...",
+        "Downloading the new version ({:.0} MB)...",
+        total as f64 / 1e6
+    ));
     // 前に途中で止めたものは使わない(中身の出どころが分からないので最初から)
     if dest.exists() {
-        std::fs::remove_file(&dest).map_err(|e| NetError::Failed(format!("{} を消せません ({e})", dest.display())))?;
+        std::fs::remove_file(&dest)
+            .map_err(|e| NetError::Failed(trf!("{} を消せません ({e})", "Cannot delete {} ({e})", dest.display())))?;
     }
     let done = std::cell::Cell::new(0i64);
     let mut account = |n: i64| {
@@ -545,29 +586,29 @@ pub fn download_update_opts(
     match r {
         Ok(()) => {}
         Err(NetError::Cancelled) => {
-            log("中止しました。");
+            log(tr("中止しました。", "Stopped."));
             remove();
             return Err(NetError::Cancelled);
         }
         Err(NetError::Failed(e)) => {
-            log(&format!("ダウンロードできませんでした: {e}"));
+            log(&trf!("ダウンロードできませんでした: {e}", "Could not download: {e}"));
             remove();
-            return Err(NetError::Failed(format!("ダウンロードできませんでした: {e}")));
+            return Err(NetError::Failed(trf!("ダウンロードできませんでした: {e}", "Could not download: {e}")));
         }
     }
     let got = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
     if total > 0 && got != total {
-        let m = format!("大きさが違います ({got} != {total})。捨てます。");
+        let m = trf!("大きさが違います ({got} != {total})。捨てます。", "The size does not match ({got} != {total}). Discarding it.");
         log(&m);
         remove();
         return Err(NetError::Failed(m));
     }
     if !info.sha256.is_empty() {
-        log("中身を確かめています...");
+        log(tr("中身を確かめています...", "Verifying the contents..."));
         let h = match sha256_file(&dest, stop) {
             Ok(Some(h)) => h,
             Ok(None) => {
-                log("中止しました。");
+                log(tr("中止しました。", "Stopped."));
                 remove();
                 return Err(NetError::Cancelled);
             }
@@ -577,12 +618,16 @@ pub fn download_update_opts(
             }
         };
         if h != info.sha256 {
-            let m = format!("中身が違います。捨てます。\n  こちら {h}\n  向こう {}", info.sha256);
+            let m = trf!(
+                "中身が違います。捨てます。\n  こちら {h}\n  向こう {}",
+                "The contents differ. Discarding the file.\n  Local  {h}\n  Remote {}",
+                info.sha256
+            );
             log(&m);
             remove();
             return Err(NetError::Failed(m));
         }
-        log(&format!("  SHA256 一致: {}…", &h[..16]));
+        log(&trf!("  SHA256 一致: {}…", "  SHA256 matches: {}…", &h[..16]));
     }
     Ok(dest)
 }
@@ -602,7 +647,7 @@ pub struct ApplyOutcome {
 /// 新しいものを置けなかったときは、退避した今のものを元の名前に戻す(消えて無くなることはない)。
 pub fn apply_update(current_exe: &Path, new_file: &Path, relaunch: Option<&[OsString]>, log: &dyn Fn(&str)) -> Result<ApplyOutcome, NetError> {
     if !new_file.is_file() {
-        let m = "入れ替えるものがありません。".to_string();
+        let m = tr("入れ替えるものがありません。", "There is nothing to replace with.").to_string();
         log(&m);
         return Err(NetError::Failed(m));
     }
@@ -617,9 +662,9 @@ pub fn apply_update(current_exe: &Path, new_file: &Path, relaunch: Option<&[OsSt
             k += 1;
         }
     }
-    log("入れ替えて、起動し直します...");
+    log(tr("入れ替えて、起動し直します...", "Replacing the app and restarting..."));
     if let Err(e) = std::fs::rename(current_exe, &old) {
-        let m = format!("今のバージョンを退避できません ({e})。");
+        let m = trf!("今のバージョンを退避できません ({e})。", "Cannot move the current version aside ({e}).");
         log(&m);
         return Err(NetError::Failed(m));
     }
@@ -627,8 +672,15 @@ pub fn apply_update(current_exe: &Path, new_file: &Path, relaunch: Option<&[OsSt
         // 戻せるなら戻す
         let back = std::fs::rename(&old, current_exe);
         let m = match back {
-            Ok(()) => format!("新しいバージョンを置けませんでした ({e})。今のバージョンはそのままです。"),
-            Err(e2) => format!("新しいバージョンを置けませんでした ({e})。今のバージョンは {} に残っています ({e2})。", old.display()),
+            Ok(()) => trf!(
+                "新しいバージョンを置けませんでした ({e})。今のバージョンはそのままです。",
+                "Could not put the new version in place ({e}). The current version is unchanged."
+            ),
+            Err(e2) => trf!(
+                "新しいバージョンを置けませんでした ({e})。今のバージョンは {} に残っています ({e2})。",
+                "Could not put the new version in place ({e}). The current version remains at {} ({e2}).",
+                old.display()
+            ),
         };
         log(&m);
         return Err(NetError::Failed(m));
@@ -637,7 +689,10 @@ pub fn apply_update(current_exe: &Path, new_file: &Path, relaunch: Option<&[OsSt
     if let Some(args) = relaunch {
         match std::process::Command::new(current_exe).args(args).spawn() {
             Ok(child) => relaunched = Some(child.id()),
-            Err(e) => log(&format!("入れ替えましたが、起動し直せませんでした ({e})。手で起動してください。")),
+            Err(e) => log(&trf!(
+                "入れ替えましたが、起動し直せませんでした ({e})。手で起動してください。",
+                "The app was replaced but could not be restarted ({e}). Please start it manually."
+            )),
         }
     }
     Ok(ApplyOutcome { old, relaunched })

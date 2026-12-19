@@ -3,7 +3,7 @@
 # ビルドのしかたと配り方は README.md。
 [package]
 name = "zahyou-native"
-version = "12.0.0"
+version = "13.0.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"

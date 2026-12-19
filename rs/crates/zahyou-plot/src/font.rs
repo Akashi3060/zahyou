@@ -47,7 +47,11 @@ pub fn system_font_dir() -> PathBuf {
 fn load_face(path: &Path, index: u32) -> Result<FontVec, PlotError> {
     let data = std::fs::read(path).map_err(|e| PlotError::Font(format!("{}: {e}", path.display())))?;
     FontVec::try_from_vec_and_index(data, index)
-        .map_err(|_| PlotError::Font(format!("{} の {index} 番を読めません", path.display())))
+        .map_err(|_| PlotError::Font(zahyou_i18n::trf!(
+            "{} の {index} 番を読めません",
+            "Cannot read face {index} of {}",
+            path.display()
+        )))
 }
 
 impl Fonts {
@@ -71,14 +75,18 @@ impl Fonts {
             }
         }
         let regular =
-            regular.ok_or_else(|| PlotError::Font(format!("{} に日本語のフォントがありません", dir.display())))?;
+            regular.ok_or_else(|| PlotError::Font(zahyou_i18n::trf!(
+                "{} に日本語のフォントがありません",
+                "No Japanese font found in {}",
+                dir.display()
+            )))?;
         let mut bold = None;
         for (name, idx) in BOLD {
             let p = dir.join(name);
             if p.is_file()
                 && let Ok(f) = load_face(&p, idx)
             {
-                desc.push_str(&format!(" / 太字 {name}#{idx}"));
+                desc.push_str(&zahyou_i18n::trf!(" / 太字 {name}#{idx}", " / bold {name}#{idx}"));
                 bold = Some(f);
                 break;
             }

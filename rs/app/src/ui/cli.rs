@@ -26,7 +26,7 @@ fn emit(args: &[String], text: &str) {
     if let Some(p) = arg_value(args, "--out")
         && let Err(e) = std::fs::write(&p, format!("{text}\n"))
     {
-        eprintln!("{p} に書けません: {e}");
+        eprintln!("{}", zahyou_i18n::trf!("{p} に書けません: {e}", "Cannot write to {p}: {e}"));
     }
 }
 
@@ -34,7 +34,13 @@ fn emit(args: &[String], text: &str) {
 /// 画面の項目(組み立て・フォント・画面からの解析・図の貼り付け・はみ出し・下のバー・配色)を足す。
 pub fn selftest(args: &[String]) -> i32 {
     let Some(image) = arg_value(args, "--selftest") else {
-        emit(args, "使い方: zahyou.exe --selftest <画像> [--online|--offline] [--out 結果.txt]");
+        emit(
+            args,
+            zahyou_i18n::tr(
+                "使い方: zahyou.exe --selftest <画像> [--online|--offline] [--out 結果.txt]",
+                "Usage: zahyou.exe --selftest <image> [--online|--offline] [--out result.txt]",
+            ),
+        );
         return 1;
     };
     let mut force = if has(args, "--online") {
@@ -56,7 +62,7 @@ pub fn selftest(args: &[String]) -> i32 {
     let debug = match debug_wcs.as_deref().map(super::bridge::read_wcs_file) {
         Some(Ok(w)) => Some(w),
         Some(Err(e)) => {
-            emit(args, &format!("--debug-wcs の WCS を読めません: {e}"));
+            emit(args, &zahyou_i18n::trf!("--debug-wcs の WCS を読めません: {e}", "Cannot read the WCS given to --debug-wcs: {e}"));
             return 1;
         }
         None => None,
@@ -132,7 +138,7 @@ pub fn engine_check(args: &[String]) -> i32 {
     lines.push(format!("fonts={}", rep.summary()));
     if rep.ui.is_none() {
         ok = false;
-        lines.push("NG 日本語のフォントがありません (豆腐になります)".into());
+        lines.push(zahyou_i18n::tr("NG 日本語のフォントがありません (豆腐になります)", "NG No Japanese font found (text will show as boxes)").into());
     }
     let dir = arg_value(args, "--index-dir").unwrap_or_else(|| {
         let s = super::settings::Settings::load();
@@ -143,9 +149,10 @@ pub fn engine_check(args: &[String]) -> i32 {
     let fov = cat
         .coverage_arcmin()
         .map(|(a, b)| format!("{}′〜{}′", super::survey::g((a * 10.0).round() / 10.0), super::survey::g((b * 10.0).round() / 10.0)))
-        .unwrap_or_else(|| "なし".into());
-    lines.push(format!(
+        .unwrap_or_else(|| zahyou_i18n::tr("なし", "none").into());
+    lines.push(zahyou_i18n::trf!(
         "catalog={} / {} ファイル / 問題 {} / 画角 {fov} / {:.3} 秒",
+        "catalog={} / {} files / problems {} / FOV {fov} / {:.3} s",
         dir,
         cat.files.len(),
         cat.problems.len(),
@@ -153,14 +160,15 @@ pub fn engine_check(args: &[String]) -> i32 {
     ));
     let t2 = Instant::now();
     let st = super::survey::survey(Path::new(&dir));
-    lines.push(format!(
+    lines.push(zahyou_i18n::trf!(
         "survey=ready {} / {} ファイル / 問題 {} / {:.3} 秒",
+        "survey=ready {} / {} files / problems {} / {:.3} s",
         st.ready,
         st.index.files,
         st.check.bad.len(),
         t2.elapsed().as_secs_f64()
     ));
-    lines.push(format!("{} {:.1} 秒", if ok { "OK" } else { "NG" }, t0.elapsed().as_secs_f64()));
+    lines.push(zahyou_i18n::trf!("{} {:.1} 秒", "{} {:.1} s", if ok { "OK" } else { "NG" }, t0.elapsed().as_secs_f64()));
     emit(args, &lines.join("\n"));
     if ok { 0 } else { 1 }
 }
@@ -199,7 +207,7 @@ pub fn update_cli(args: &[String]) -> i32 {
         let prog = |_d: u64, _t: u64| {};
         match zahyou_net::download_update(rel, &exe, &prog, &never, &log) {
             Ok(new) => match zahyou_net::apply_update(&exe, &new, None, &log) {
-                Ok(_) => log("入れ替えを始めました (このプロセスは終わります)"),
+                Ok(_) => log(zahyou_i18n::tr("入れ替えを始めました (このプロセスは終わります)", "Replacement started (this process will exit)")),
                 Err(e) => {
                     log(&e.to_string());
                     code = 1;
@@ -246,7 +254,7 @@ pub fn bench(args: &[String]) -> i32 {
                 let t = Instant::now();
                 let (src, _) = zahyou_image::detect_sources(&prep, &zahyou_image::DetectOpts::with_min_sources(60));
                 items.push(("detect_s".into(), t.elapsed().as_secs_f64()));
-                notes.push(format!("{} x {} / {} 個", l.data.width, l.data.height, src.len()));
+                notes.push(zahyou_i18n::trf!("{} x {} / {} 個", "{} x {} / {} sources", l.data.width, l.data.height, src.len()));
                 // 画面に貼る準備(灰色の画素 → 縮小の段階)
                 let t = Instant::now();
                 let n = l.display.width * l.display.height;
@@ -263,7 +271,7 @@ pub fn bench(args: &[String]) -> i32 {
                     && let Some(img) = super::scene::rgba_image(l.display.width, l.display.height, &rgba)
                 {
                     let p = super::scene::Pyramid::build(img);
-                    notes.push(format!("pyramid {} 段階 / {} 画素", p.levels.len(), p.texels()));
+                    notes.push(zahyou_i18n::trf!("pyramid {} 段階 / {} 画素", "pyramid {} levels / {} pixels", p.levels.len(), p.texels()));
                 }
                 items.push(("pyramid_s".into(), t.elapsed().as_secs_f64()));
             }

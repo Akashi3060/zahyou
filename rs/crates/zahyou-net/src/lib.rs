@@ -61,7 +61,7 @@ pub enum NetError {
 impl fmt::Display for NetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NetError::Cancelled => write!(f, "中止しました。"),
+            NetError::Cancelled => f.write_str(zahyou_i18n::tr("中止しました。", "Stopped.")),
             NetError::Failed(m) => write!(f, "{m}"),
         }
     }

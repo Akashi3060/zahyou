@@ -183,7 +183,7 @@ pub(crate) fn search(
     let field = Field::new(inp.xy, inp.flux, w, h, params);
     clock.check()?;
     if field.n < 3 {
-        log(&format!("星が {} 個しかないので解けません", field.n));
+        log(&zahyou_i18n::trf!("星が {} 個しかないので解けません", "Only {} stars, so it cannot be solved", field.n));
         return Ok(None);
     }
     let cat = store.cat;
@@ -202,7 +202,7 @@ pub(crate) fn search(
     st.files = files.iter().map(|&i| store.file(i).name.clone()).collect();
     st.scale = Some((s_lo, s_hi));
     if files.is_empty() {
-        log("使えるインデックスファイルがありません");
+        log(zahyou_i18n::tr("使えるインデックスファイルがありません", "No usable index files"));
         return Ok(None);
     }
     // インデックスごとの AB の範囲と、系列の中の位置
@@ -230,8 +230,9 @@ pub(crate) fn search(
     {
         let series: BTreeSet<u32> = info.iter().map(|(m, _, _)| store.file(m.file).indexid).collect();
         let names: Vec<String> = series.iter().map(|s| s.to_string()).collect();
-        let mut line = format!(
+        let mut line = zahyou_i18n::trf!(
             "星 {} 個(quad に {} 個)、スケール {}〜{}″/px、インデックス {} 本(系列 {})",
+            "{} stars ({} for quads), scale {}-{}″/px, {} index files (series {})",
             field.n,
             field.nq,
             fmt_g(s_lo, 3),
@@ -240,7 +241,11 @@ pub(crate) fn search(
             names.join(", ")
         );
         if let Some((ra, dec, r)) = inp.hint {
-            line.push_str(&format!("、ヒント ({ra:.3}, {dec:+.3}) 半径 {}°", fmt_g(r, 6)));
+            line.push_str(&zahyou_i18n::trf!(
+                "、ヒント ({ra:.3}, {dec:+.3}) 半径 {}°",
+                ", hint ({ra:.3}, {dec:+.3}) radius {}°",
+                fmt_g(r, 6)
+            ));
         }
         log(&line);
     }
@@ -270,8 +275,9 @@ pub(crate) fn search(
         target = (target * 2).min(MAX_BATCH);
         if let Some(mut sol) = sol {
             sol.seconds = st.t0.elapsed().as_secs_f64();
-            log(&format!(
+            log(&zahyou_i18n::trf!(
                 "解けました: {}、対数オッズ {:.1}、一致 {} 個、quad {} 個・仮説 {} 個、{:.2} 秒",
+                "Solved: {}, log-odds {:.1}, {} matches, {} quads and {} hypotheses, {:.2} s",
                 sol.index_name,
                 sol.logodds,
                 sol.nmatch,
@@ -282,8 +288,9 @@ pub(crate) fn search(
             return Ok(Some(sol));
         }
     }
-    log(&format!(
+    log(&zahyou_i18n::trf!(
         "quad を全部試しても解けませんでした(quad {} 個・仮説 {} 個、対数オッズの最大 {:.1}、{:.1} 秒){}",
+        "Not solved after trying all quads ({} quads, {} hypotheses, max log-odds {:.1}, {:.1} s){}",
         fmt_int(st.quads),
         fmt_int(st.hyps),
         st.logodds_max,
@@ -390,7 +397,10 @@ fn flush(
                             break None;
                         }
                         store.mark_broken(file, &msg);
-                        log(&format!("インデックスファイルが壊れているので、この先は使いません: {msg}"));
+                        log(&zahyou_i18n::trf!(
+                            "インデックスファイルが壊れているので、この先は使いません: {msg}",
+                            "The index file is corrupt, so it will not be used from here on: {msg}"
+                        ));
                         st.broken.push(msg);
                     }
                     // OS のエラーで開けない(ほかのプロセスが書き込み用に開いているなど)。中身が壊れているとは
@@ -401,7 +411,10 @@ fn flush(
                             break None;
                         }
                         store.mark_unavailable(file, &msg);
-                        log(&format!("インデックスファイルを今は開けないので、この探索では使いません: {msg}"));
+                        log(&zahyou_i18n::trf!(
+                            "インデックスファイルを今は開けないので、この探索では使いません: {msg}",
+                            "The index file cannot be opened right now, so it will not be used in this search: {msg}"
+                        ));
                     }
                     Err(e) => {
                         st.flushes[fl].t = round4(st.t0.elapsed().as_secs_f64());
@@ -534,7 +547,12 @@ fn match_file(
     let data = store.data(file)?;
     let d = f.code_dim();
     if data.code_dim() != d {
-        return Err(Abort::Corrupt { file, msg: format!("{}: コードの次元がヘッダーと合いません", f.name) });
+        return Err(Abort::Corrupt { file, msg: zahyou_i18n::trf!(
+                "{}: コードの次元がヘッダーと合いません",
+                "{}: the code dimension does not match the header",
+                f.name
+            ),
+        });
     }
     // 三角形(2 次元のコード)は、同じ位置のずれでコードの L2 が √(D/4) 倍になるので許容誤差もそう縮める
     let radius = tol * (d as f64 / 4.0).sqrt();
@@ -567,8 +585,9 @@ fn match_file(
         let perm = var.perm[v];
         let corrupt = || Abort::Corrupt {
             file,
-            msg: format!(
+            msg: zahyou_i18n::trf!(
                 "{}: quad の星番号が星の数 {} の外です(中身が壊れています。ダウンロードし直してください)",
+                "{}: a quad's star number is outside the star count {} (the file is corrupt; download it again)",
                 f.name,
                 crate::pyfmt::fmt_int(f.nstars as u64)
             ),
@@ -751,7 +770,10 @@ fn verify_and_pick(
                     // solve を超えた仮説があるので、タイムアウトの時刻を過ぎても改良は最後まで済ませる(中止のフラグはそのまま見る)。
                     // ここで止めると、解けている画像が「解けず」になる。解として返すかは、改良の後の判定(試した数で上げる値・
                     // tune-up の一致の増え)で決まるので、ログは「解が見つかった」と言い切らない
-                    log("タイムアウトしましたが、solve を超えた候補があるので改良を済ませます");
+                    log(zahyou_i18n::tr(
+                        "タイムアウトしましたが、solve を超えた候補があるので改良を済ませます",
+                        "Timed out, but there are candidates above the solve threshold, so refinement will finish",
+                    ));
                     refine(field, sc, params, h, params.tweak_order, true, clock.without_deadline())?
                 }
                 other => other?,
@@ -829,7 +851,11 @@ pub(crate) fn refine(
     for (v, &id) in quad_xyz.iter_mut().zip(&h.qindex[..h.dq]) {
         *v = data.star_xyz(id).ok_or_else(|| Abort::Corrupt {
             file: qfile,
-            msg: format!("{}: quad の星番号が星の数の外です", sc.store.file(qfile).name),
+            msg: zahyou_i18n::trf!(
+                "{}: quad の星番号が星の数の外です",
+                "{}: a quad's star number is outside the star count",
+                sc.store.file(qfile).name
+            ),
         })?;
     }
     let (cx, cy) = (field.center[0], field.center[1]);

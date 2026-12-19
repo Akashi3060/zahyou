@@ -3,6 +3,7 @@
 resolver = "3"
 members = [
     "crates/zahyou-index",
+    "crates/zahyou-i18n",
     "crates/zahyou-wcs",
     "crates/zahyou-image",
     "crates/zahyou-net",
@@ -13,7 +14,7 @@ members = [
 exclude = ["proto"]
 
 [workspace.package]
-version = "12.0.0"
+version = "13.0.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -23,6 +24,7 @@ publish = false
 [workspace.dependencies]
 # 複数のクレートで使うものだけを置く(memmap2・bytemuck・ureq・rfd は使うクレートが 1 つで、それぞれの Cargo.toml に
 # 機能の指定ごと書いてある。ここにも置くと cargo 1.100 から「unused workspace dependency」の警告が出る)
+zahyou-i18n = { path = "crates/zahyou-i18n" }
 zahyou-index = { path = "crates/zahyou-index" }
 zahyou-wcs = { path = "crates/zahyou-wcs" }
 zahyou-image = { path = "crates/zahyou-image" }

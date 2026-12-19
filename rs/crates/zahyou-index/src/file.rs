@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use memmap2::Mmap;
 use rayon::prelude::*;
+use zahyou_i18n::{tr, trf};
 use zahyou_wcs::{angle_between, normalize, Vec3, ARCSEC_PER_RAD};
 
 use crate::healpix::{healpix_xy_center, healpix_xy_radius};
@@ -31,7 +32,7 @@ pub enum IndexError {
 impl fmt::Display for IndexError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IndexError::Io(e) => write!(f, "読めません({e})"),
+            IndexError::Io(e) => f.write_str(&trf!("読めません({e})", "Cannot read ({e})")),
             IndexError::Format(s) | IndexError::Unsupported(s) | IndexError::Argument(s) => f.write_str(s),
         }
     }
@@ -261,7 +262,7 @@ fn open_deny_write(path: &Path) -> io::Result<File> {
 /// 開いているためなので、そう書き足す(中身が壊れているのではない)。
 fn open_error_text(e: &io::Error) -> String {
     if cfg!(windows) && e.raw_os_error() == Some(32) {
-        format!("ほかのプロセスが書き込み用に開いています: {e}")
+        trf!("ほかのプロセスが書き込み用に開いています: {e}", "Another process has it open for writing: {e}")
     } else {
         e.to_string()
     }
@@ -301,45 +302,70 @@ impl IndexData {
     fn map(f: &IndexFile) -> Result<IndexData, IndexError> {
         if cfg!(target_endian = "big") {
             return Err(IndexError::Unsupported(
-                "ビッグエンディアンの CPU ではインデックスファイルを読めません(表はリトルエンディアン)".to_string(),
+                tr(
+                    "ビッグエンディアンの CPU ではインデックスファイルを読めません(表はリトルエンディアン)",
+                    "Index files cannot be read on a big-endian CPU (the tables are little-endian)",
+                )
+                .to_string(),
             ));
         }
         if cfg!(not(windows)) {
             return Err(IndexError::Unsupported(
-                "Windows 以外ではインデックスファイルを読めません(使っている間にファイルが書き換えられないことを OS が守らないため)"
-                    .to_string(),
+                tr(
+                    "Windows 以外ではインデックスファイルを読めません(使っている間にファイルが書き換えられないことを OS が守らないため)",
+                    "Index files cannot be read on non-Windows systems (the OS does not guarantee that the file stays unchanged while in use)",
+                )
+                .to_string(),
             ));
         }
         let lay = f.layout();
         let file = open_deny_write(&f.path).map_err(|e| IndexError::Io(open_error_text(&e)))?;
         let len = file.metadata().map_err(|e| IndexError::Io(e.to_string()))?.len();
         if len != lay.size {
-            return Err(IndexError::Format(format!("{}: 開いている間にファイルの大きさが変わりました", f.name)));
+            return Err(IndexError::Format(trf!(
+                "{}: 開いている間にファイルの大きさが変わりました",
+                "{}: the file size changed while it was open",
+                f.name
+            )));
         }
         let mmap = map_readonly(&file).map_err(|e| IndexError::Io(e.to_string()))?;
         let bytes: &[u8] = &mmap;
         if bytes.len() as u64 != lay.size {
-            return Err(IndexError::Format(format!("{}: 開いている間にファイルの大きさが変わりました", f.name)));
+            return Err(IndexError::Format(trf!(
+                "{}: 開いている間にファイルの大きさが変わりました",
+                "{}: the file size changed while it was open",
+                f.name
+            )));
         }
         // mmap した中身のヘッダーを読み直し、開いたときと同じか確かめる(別のファイルに入れ替わっていないか)
         let fname = name_for_check(&f.path, None);
         let again = layout_from_source(&mut &bytes[..], lay.size, &fname)?;
         if again != *lay {
-            return Err(IndexError::Format(format!("{}: 開いている間にファイルの中身が変わりました", f.name)));
+            return Err(IndexError::Format(trf!(
+                "{}: 開いている間にファイルの中身が変わりました",
+                "{}: the file contents changed while it was open",
+                f.name
+            )));
         }
         let codes = TreeMeta::build("codes", &lay.codes, bytes).map_err(IndexError::Format)?;
         let stars = TreeMeta::build("stars", &lay.stars, bytes).map_err(IndexError::Format)?;
         let span = |off: u64, n: usize| -> Result<(usize, usize), IndexError> {
-            let o = usize::try_from(off).map_err(|_| IndexError::Format("表の位置がファイルの外です".into()))?;
+            let o = usize::try_from(off)
+                .map_err(|_| IndexError::Format(tr("表の位置がファイルの外です", "A table lies outside the file").into()))?;
             match o.checked_add(n) {
                 Some(e) if e <= bytes.len() => Ok((o, n)),
-                _ => Err(IndexError::Format("表の位置がファイルの外です".into())),
+                _ => Err(IndexError::Format(tr("表の位置がファイルの外です", "A table lies outside the file").into())),
             }
         };
         let quads = span(lay.quads, 4 * lay.dimquads * lay.nquads)?;
         // quads は u32 の並びとして読めること(位置が 4 バイトに揃っている)
         bytemuck::try_cast_slice::<u8, u32>(&bytes[quads.0..quads.0 + quads.1])
-            .map_err(|e| IndexError::Format(format!("表 quads を整数の並びとして読めません({e:?})")))?;
+            .map_err(|e| {
+                IndexError::Format(trf!(
+                    "表 quads を整数の並びとして読めません({e:?})",
+                    "Cannot read the quads table as a sequence of integers ({e:?})"
+                ))
+            })?;
         let sweep = span(lay.sweep, lay.nstars)?;
         let mag = match &lay.mag {
             Some(m) => {
@@ -414,8 +440,9 @@ impl IndexData {
     fn code_ball_with(&self, queries: &[f64], radius: f64, prefilter: bool) -> Result<Vec<(u32, u32)>, IndexError> {
         let d = self.codes.ndim;
         if !queries.len().is_multiple_of(d) {
-            return Err(IndexError::Argument(format!(
+            return Err(IndexError::Argument(trf!(
                 "問い合わせの長さ {} が {d} の倍数ではありません",
+                "The query length {} is not a multiple of {d}",
                 queries.len()
             )));
         }
@@ -424,7 +451,7 @@ impl IndexData {
             return Ok(Vec::new());
         }
         if nq > u32::MAX as usize {
-            return Err(IndexError::Argument("問い合わせが多すぎます".to_string()));
+            return Err(IndexError::Argument(tr("問い合わせが多すぎます", "Too many queries").to_string()));
         }
         let Some(t) = self.tree(&self.codes) else { return Ok(Vec::new()) };
         let per_query = match d {

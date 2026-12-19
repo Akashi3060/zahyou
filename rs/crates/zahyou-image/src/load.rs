@@ -12,6 +12,7 @@
 //! Python 版との違い: 拡張子が FITS でないのに中身が FITS のファイルは、Python では Pillow の FITS プラグインが
 //! 16 bit を逆のバイト順で読んで値が化けていた。ここでは画像ファイルとして読めないので FITS として正しく読む。
 
+use zahyou_i18n::tr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -40,10 +41,21 @@ pub enum LoadError {
 impl std::fmt::Display for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LoadError::Unreadable(e) => write!(f, "画像として読み込めませんでした: {e}"),
-            LoadError::NotTwoDimensional(s) => write!(f, "2 次元画像になりませんでした: shape={s}"),
-            LoadError::TooSmall { height, width } => write!(f, "画像が小さすぎて解析できません: ({height}, {width})"),
-            LoadError::Uniform => write!(f, "画像が一様です (全画素が同じ値)。露出やファイルを確認してください。"),
+            LoadError::Unreadable(e) => {
+                f.write_str(&zahyou_i18n::trf!("画像として読み込めませんでした: {e}", "Could not load as an image: {e}"))
+            }
+            LoadError::NotTwoDimensional(s) => f.write_str(&zahyou_i18n::trf!(
+                "2 次元画像になりませんでした: shape={s}",
+                "Did not become a 2-D image: shape={s}"
+            )),
+            LoadError::TooSmall { height, width } => f.write_str(&zahyou_i18n::trf!(
+                "画像が小さすぎて解析できません: ({height}, {width})",
+                "Image is too small to analyze: ({height}, {width})"
+            )),
+            LoadError::Uniform => f.write_str(tr(
+                "画像が一様です (全画素が同じ値)。露出やファイルを確認してください。",
+                "The image is uniform (all pixels have the same value). Check the exposure and the file.",
+            )),
         }
     }
 }
@@ -63,7 +75,7 @@ fn via_fits(path: &Path) -> Result<Raw, String> {
 }
 
 fn via_raster(path: &Path) -> Result<Raw, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("ファイルを読めません: {e}"))?;
+    let bytes = std::fs::read(path).map_err(|e| zahyou_i18n::trf!("ファイルを読めません: {e}", "Cannot read the file: {e}"))?;
     let r = raster::load_raster(&bytes)?;
     // 画像ファイルは 1 行目が上
     Ok((r.data, r.ny, r.nx, Vec::new(), r.notes, true))
@@ -333,7 +345,7 @@ fn finish(
     if let Some(pat) = bayer_pattern(&header) {
         // 2x2 の平均 (v6 まで) は窓が片側に寄るので星の位置が +0.5 px ずれていた。対称な 3x3 の二項カーネルならずれない
         data = Arc::new(Image2D { width: nx, height: ny, data: binomial3(&display.data, ny, nx) });
-        notes.push(format!("ベイヤー配列 ({pat}) を 3x3 の二項フィルターで平滑化"));
+        notes.push(zahyou_i18n::trf!("ベイヤー配列 ({pat}) を 3x3 の二項フィルターで平滑化", "Smoothed the Bayer pattern ({pat}) with a 3x3 binomial filter"));
     }
 
     // 非有限値の数と最小・最大を 1 回の走査で。補完が要らないときの最小・最大は `min_max(&data)` と同じ値
@@ -346,7 +358,7 @@ fn finish(
         let fill = if good.is_empty() { 0.0f32 } else { median_finite_f32(&good) };
         drop(good);
         map_plane(&mut data, |v| if v.is_finite() { v } else { fill });
-        notes.push(format!("非有限値 {n_bad} 画素を中央値で補完"));
+        notes.push(zahyou_i18n::trf!("非有限値 {n_bad} 画素を中央値で補完", "Filled {n_bad} non-finite pixels with the median"));
         fill_finite = fill.is_finite();
         (lo, hi) = min_max(&data.data);
     } else if lo == 0.0 || hi == 0.0 {
@@ -368,7 +380,7 @@ fn finish(
     if inverted {
         let mx = hi;
         map_plane(&mut data, |v| mx - v);
-        notes.push("白地に黒い星 (星図) とみて明暗を反転".to_string());
+        notes.push(tr("白地に黒い星 (星図) とみて明暗を反転", "Looks like black stars on white (a star chart); inverted brightness").to_string());
     }
 
     Ok(Loaded { data, display, header, note: notes.join(" / "), flip_y })

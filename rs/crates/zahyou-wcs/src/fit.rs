@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use zahyou_i18n::{tr, trf};
+
 use crate::geom::{Vec3, norm, tan_basis, tan_deproject, tan_project_with};
 use crate::linalg::{Mat2, det2, inv2, lstsq_qr, orthogonal_polar2, transpose2};
 use crate::sip::{MAX_SIP_ORDER, Sip, poly_terms};
@@ -41,23 +43,33 @@ impl fmt::Display for FitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FitError::CountMismatch { field, stars } => {
-                write!(f, "画像の点と星の数が合わない(画像 {field}、星 {stars})")
+                f.write_str(&trf!(
+                    "画像の点と星の数が合わない(画像 {field}、星 {stars})",
+                    "The number of image points and stars differ (image {field}, stars {stars})"
+                ))
             }
             FitError::WeightCountMismatch { weights, points } => {
-                write!(f, "重みの数が合わない(重み {weights}、点 {points})")
+                f.write_str(&trf!(
+                    "重みの数が合わない(重み {weights}、点 {points})",
+                    "The number of weights and points differ (weights {weights}, points {points})"
+                ))
             }
-            FitError::TooFewPoints(n) => write!(f, "点が 2 未満({n})"),
-            FitError::NoUsablePoints => write!(f, "重みが正の点が無い"),
-            FitError::ZeroStarSum => write!(f, "星の和が 0(接点を決められない)"),
-            FitError::StarBehindTangent => write!(f, "接点から 90° 以上離れた星がある"),
-            FitError::Coincident => write!(f, "画像の点か星がすべて同じ位置にある"),
-            FitError::RankDeficient { order, terms, rank } => write!(
-                f,
-                "多項式(次数 {order})をフィットするには点が足りないか、並びが縮退している(項 {terms}、階数 {rank})"
-            ),
-            FitError::SingularCd => write!(f, "CD が特異(点が一直線に並んでいる)"),
-            FitError::OrderTooHigh(n) => write!(f, "次数 {n} は扱えない(SIP は {} 次まで)", MAX_SIP_ORDER - 1),
-            FitError::NotFinite => write!(f, "入力に有限でない値がある"),
+            FitError::TooFewPoints(n) => f.write_str(&trf!("点が 2 未満({n})", "Fewer than 2 points ({n})")),
+            FitError::NoUsablePoints => f.write_str(tr("重みが正の点が無い", "No points with a positive weight")),
+            FitError::ZeroStarSum => f.write_str(tr("星の和が 0(接点を決められない)", "The star sum is 0 (cannot determine the tangent point)")),
+            FitError::StarBehindTangent => f.write_str(tr("接点から 90° 以上離れた星がある", "A star is 90° or more from the tangent point")),
+            FitError::Coincident => f.write_str(tr("画像の点か星がすべて同じ位置にある", "All image points or all stars are at the same position")),
+            FitError::RankDeficient { order, terms, rank } => f.write_str(&trf!(
+                "多項式(次数 {order})をフィットするには点が足りないか、並びが縮退している(項 {terms}、階数 {rank})",
+                "Not enough points to fit a polynomial of order {order}, or the points are degenerate (terms {terms}, rank {rank})"
+            )),
+            FitError::SingularCd => f.write_str(tr("CD が特異(点が一直線に並んでいる)", "CD is singular (the points are collinear)")),
+            FitError::OrderTooHigh(n) => f.write_str(&trf!(
+                "次数 {n} は扱えない(SIP は {} 次まで)",
+                "Order {n} is not supported (SIP up to order {})",
+                MAX_SIP_ORDER - 1
+            )),
+            FitError::NotFinite => f.write_str(tr("入力に有限でない値がある", "The input contains a non-finite value")),
         }
     }
 }

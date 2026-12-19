@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use zahyou_net::nova::ApiKey;
 
 use super::theme::ThemeName;
+use zahyou_i18n::Lang;
 
 /// 目標の指定のしかた(gui.json の "mode")
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +65,14 @@ pub const SOLVE_RENAMED: [(&str, &str); 1] = [("オフライン (WSL) のみ", "
 impl Solve {
     pub fn label(self) -> &'static str {
         SOLVE_CHOICES.iter().find(|(_, s)| *s == self).map(|(l, _)| *l).unwrap_or(SOLVE_DEFAULT)
+    }
+    /// 画面に出す名前(今の言語)。`label()` は gui.json に書く文言(日本語のまま)なので、画面には出さずこちらを使う
+    pub fn display(self) -> &'static str {
+        match self {
+            Solve::Auto => zahyou_i18n::tr("自動 (インターネットがあれば使う)", "Auto (use the internet if available)"),
+            Solve::Online => zahyou_i18n::tr("オンラインのみ", "Online only"),
+            Solve::Offline => zahyou_i18n::tr("オフラインのみ", "Offline only"),
+        }
     }
     pub fn from_label(s: &str) -> Option<Solve> {
         let s = SOLVE_RENAMED.iter().find(|(old, _)| *old == s).map(|(_, new)| *new).unwrap_or(s);
@@ -126,6 +135,8 @@ pub struct Settings {
     pub marks: bool,
     pub ignore: bool,
     pub theme: ThemeName,
+    /// 画面とログの言語(gui.json の "lang"。v13 で足した。無ければ日本語)
+    pub lang: Lang,
     pub update_auto: bool,
     pub result_tab: ResultTab,
     /// nova.astrometry.net の API キー(gui.json の "api_key"。Debug では伏せ字)
@@ -151,6 +162,7 @@ impl Default for Settings {
             marks: true,
             ignore: true,
             theme: ThemeName::Light,
+            lang: Lang::Ja,
             update_auto: true,
             result_tab: ResultTab::Orig,
             // 初めて起動したとき: 環境変数 ASTROMETRY_API_KEY、無ければ作者の既定のキー
@@ -251,6 +263,9 @@ impl Settings {
         if let Some(t) = get_str("theme").and_then(|v| ThemeName::from_key(&v)) {
             s.theme = t;
         }
+        if let Some(l) = get_str("lang").and_then(|v| Lang::from_key(&v)) {
+            s.lang = l;
+        }
         if let Some(t) = get_str("result_tab").and_then(|v| ResultTab::from_key(&v)) {
             s.result_tab = t;
         }
@@ -286,6 +301,8 @@ impl Settings {
         m.insert("result_tab".into(), st(self.result_tab.key()));
         // v7 で足したキー(v6 のキーの並びのあと)
         m.insert("api_key".into(), st(self.api_key.expose()));
+        // v13 で足したキー
+        m.insert("lang".into(), st(self.lang.key()));
         let mut buf = Vec::new();
         let fmt = serde_json::ser::PrettyFormatter::with_indent(b" ");
         let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
@@ -359,8 +376,8 @@ mod tests {
         assert!(j.contains("\"solve\": \"自動 (インターネットがあれば使う)\""));
         assert!(j.contains("\"indexdir\": \"C:\\\\AstrometryData\""));
         assert!(j.contains("\"result_tab\": \"orig\",\n \"api_key\": \""));
-        // キーの値は文に書かない(assert! は失敗しても式しか書かない)
-        assert!(j.ends_with(&format!("\"api_key\": \"{}\"\n}}", s.api_key.expose())));
+        // キーの値は文に書かない(assert! は失敗しても式しか書かない)。v13 で足した lang は api_key のあと
+        assert!(j.ends_with(&format!("\"api_key\": \"{}\",\n \"lang\": \"ja\"\n}}", s.api_key.expose())));
         assert_eq!(Settings::from_json(&j), s);
     }
 

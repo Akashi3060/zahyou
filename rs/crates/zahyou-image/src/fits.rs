@@ -8,6 +8,7 @@
 //! - gzip で固めたファイル(先頭が 1f 8b)は丸ごと展開してから読む(astropy と同じく拡張子ではなく中身で決める)。
 //! - 壊れたファイル(ヘッダーの途中で切れている・END が無い・数字が壊れている・データが足りない)は Err。
 
+use zahyou_i18n::tr;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -32,12 +33,12 @@ pub(crate) enum Src {
 
 impl Src {
     pub fn open(path: &Path) -> Result<Src, String> {
-        let mut f = File::open(path).map_err(|e| format!("ファイルを開けません: {e}"))?;
-        let len = f.metadata().map_err(|e| format!("ファイルの大きさを読めません: {e}"))?.len();
+        let mut f = File::open(path).map_err(|e| zahyou_i18n::trf!("ファイルを開けません: {e}", "Cannot open the file: {e}"))?;
+        let len = f.metadata().map_err(|e| zahyou_i18n::trf!("ファイルの大きさを読めません: {e}", "Cannot read the file size: {e}"))?.len();
         let mut magic = [0u8; 2];
-        let n = read_up_to(&mut f, &mut magic).map_err(|e| format!("ファイルを読めません: {e}"))?;
+        let n = read_up_to(&mut f, &mut magic).map_err(|e| zahyou_i18n::trf!("ファイルを読めません: {e}", "Cannot read the file: {e}"))?;
         if n == 2 && magic == [0x1f, 0x8b] {
-            f.seek(SeekFrom::Start(0)).map_err(|e| format!("ファイルを読めません: {e}"))?;
+            f.seek(SeekFrom::Start(0)).map_err(|e| zahyou_i18n::trf!("ファイルを読めません: {e}", "Cannot read the file: {e}"))?;
             return Ok(Src::Mem(gunzip_all(f)?));
         }
         Ok(Src::File { f, len })
@@ -52,17 +53,18 @@ impl Src {
 
     /// off から buf.len() バイトをちょうど読む。足りなければ Err。
     pub fn read_at(&mut self, off: u64, buf: &mut [u8]) -> Result<(), String> {
-        let end = off.checked_add(buf.len() as u64).ok_or("読み出しの位置が大きすぎます")?;
+        let end = off.checked_add(buf.len() as u64).ok_or(tr("読み出しの位置が大きすぎます", "Read offset is too large"))?;
         if end > self.len() {
-            return Err(format!(
+            return Err(zahyou_i18n::trf!(
                 "FITS のデータが途中で切れています (必要 {end} バイト、ファイルは {} バイト)",
+                "FITS data is truncated (need {end} bytes, the file has {})",
                 self.len()
             ));
         }
         match self {
             Src::File { f, .. } => {
-                f.seek(SeekFrom::Start(off)).map_err(|e| format!("ファイルを読めません: {e}"))?;
-                f.read_exact(buf).map_err(|e| format!("ファイルを読めません: {e}"))
+                f.seek(SeekFrom::Start(off)).map_err(|e| zahyou_i18n::trf!("ファイルを読めません: {e}", "Cannot read the file: {e}"))?;
+                f.read_exact(buf).map_err(|e| zahyou_i18n::trf!("ファイルを読めません: {e}", "Cannot read the file: {e}"))
             }
             Src::Mem(v) => {
                 buf.copy_from_slice(&v[off as usize..end as usize]);
@@ -102,9 +104,9 @@ pub(crate) fn gunzip_all(f: File) -> Result<Vec<u8>, String> {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(format!("gzip を展開できません: {e}")),
+            Err(e) => return Err(zahyou_i18n::trf!("gzip を展開できません: {e}", "Cannot decompress gzip: {e}")),
         };
-        out.try_reserve(n).map_err(|_| "gzip を展開した中身が大きすぎてメモリに載りません".to_string())?;
+        out.try_reserve(n).map_err(|_| tr("gzip を展開した中身が大きすぎてメモリに載りません", "Decompressed gzip data is too large to fit in memory").to_string())?;
         out.extend_from_slice(&buf[..n]);
     }
     Ok(out)
@@ -271,9 +273,9 @@ fn read_header(src: &mut Src, off: u64) -> Result<(Vec<Card>, u64), String> {
         let n = src.read_some(pos, &mut block)?;
         if n < CARD_LEN {
             return Err(if raw.is_empty() {
-                "FITS が空か壊れています (ヘッダーがありません)".to_string()
+                tr("FITS が空か壊れています (ヘッダーがありません)", "FITS file is empty or corrupt (no header)").to_string()
             } else {
-                "FITS のヘッダーに END がありません".to_string()
+                tr("FITS のヘッダーに END がありません", "FITS header has no END card").to_string()
             });
         }
         for c in block[..n - n % CARD_LEN].chunks(CARD_LEN) {
@@ -285,11 +287,11 @@ fn read_header(src: &mut Src, off: u64) -> Result<(Vec<Card>, u64), String> {
             }
         }
         if n < BLOCK as usize {
-            return Err("FITS のヘッダーに END がありません".to_string());
+            return Err(tr("FITS のヘッダーに END がありません", "FITS header has no END card").to_string());
         }
         pos += BLOCK;
     }
-    Err("FITS のヘッダーが長すぎます (END が見つかりません)".to_string())
+    Err(tr("FITS のヘッダーが長すぎます (END が見つかりません)", "FITS header is too long (END not found)").to_string())
 }
 
 // ---------------------------------------------------------------- ヘッダー ---
@@ -305,7 +307,7 @@ pub(crate) fn get_int(cards: &[Card], key: &str) -> Result<Option<i64>, String> 
         None => Ok(None),
         Some(CardValue::Int(i)) => Ok(Some(*i)),
         Some(CardValue::Float(f)) if f.fract() == 0.0 && f.abs() < 9.0e18 => Ok(Some(*f as i64)),
-        Some(_) => Err(format!("FITS のヘッダーの {key} が整数ではありません")),
+        Some(_) => Err(zahyou_i18n::trf!("FITS のヘッダーの {key} が整数ではありません", "FITS header {key} is not an integer")),
     }
 }
 
@@ -315,7 +317,7 @@ pub(crate) fn get_num(cards: &[Card], key: &str) -> Result<Option<f64>, String> 
         None => Ok(None),
         Some(CardValue::Int(i)) => Ok(Some(*i as f64)),
         Some(CardValue::Float(f)) => Ok(Some(*f)),
-        Some(_) => Err(format!("FITS のヘッダーの {key} が数ではありません")),
+        Some(_) => Err(zahyou_i18n::trf!("FITS のヘッダーの {key} が数ではありません", "FITS header {key} is not a number")),
     }
 }
 
@@ -330,14 +332,14 @@ pub(crate) fn get_str<'a>(cards: &'a [Card], key: &str) -> Option<&'a str> {
 pub(crate) fn axes(cards: &[Card], prefix: &str) -> Result<Vec<usize>, String> {
     let naxis = get_int(cards, prefix)?.unwrap_or(0);
     if !(0..=999).contains(&naxis) {
-        return Err(format!("FITS のヘッダーの {prefix} が範囲外です: {naxis}"));
+        return Err(zahyou_i18n::trf!("FITS のヘッダーの {prefix} が範囲外です: {naxis}", "FITS header {prefix} is out of range: {naxis}"));
     }
     let mut v = Vec::with_capacity(naxis as usize);
     for i in 1..=naxis {
         let k = format!("{prefix}{i}");
-        let n = get_int(cards, &k)?.ok_or_else(|| format!("FITS のヘッダーに {k} がありません"))?;
+        let n = get_int(cards, &k)?.ok_or_else(|| zahyou_i18n::trf!("FITS のヘッダーに {k} がありません", "FITS header has no {k}"))?;
         if n < 0 || n > i64::from(u32::MAX) {
-            return Err(format!("FITS のヘッダーの {k} が範囲外です: {n}"));
+            return Err(zahyou_i18n::trf!("FITS のヘッダーの {k} が範囲外です: {n}", "FITS header {k} is out of range: {n}"));
         }
         v.push(n as usize);
     }
@@ -365,9 +367,9 @@ pub(crate) struct Hdu {
 
 /// HDU のデータの大きさ: |BITPIX|/8 × GCOUNT × (PCOUNT + 軸の積)。軸が無ければ 0。
 fn data_size(cards: &[Card]) -> Result<u64, String> {
-    let bitpix = get_int(cards, "BITPIX")?.ok_or("FITS のヘッダーに BITPIX がありません")?;
+    let bitpix = get_int(cards, "BITPIX")?.ok_or(tr("FITS のヘッダーに BITPIX がありません", "FITS header has no BITPIX"))?;
     if !matches!(bitpix, 8 | 16 | 32 | 64 | -32 | -64) {
-        return Err(format!("FITS の BITPIX が不正です: {bitpix}"));
+        return Err(zahyou_i18n::trf!("FITS の BITPIX が不正です: {bitpix}", "Invalid FITS BITPIX: {bitpix}"));
     }
     let ax = axes(cards, "NAXIS")?;
     if ax.is_empty() {
@@ -376,16 +378,16 @@ fn data_size(cards: &[Card]) -> Result<u64, String> {
     let gcount = get_int(cards, "GCOUNT")?.unwrap_or(1);
     let pcount = get_int(cards, "PCOUNT")?.unwrap_or(0);
     if gcount < 0 || pcount < 0 {
-        return Err("FITS のヘッダーの PCOUNT・GCOUNT が負です".to_string());
+        return Err(tr("FITS のヘッダーの PCOUNT・GCOUNT が負です", "FITS header PCOUNT or GCOUNT is negative").to_string());
     }
     let mut n: u64 = 1;
     for &a in &ax {
-        n = n.checked_mul(a as u64).ok_or("FITS のデータの大きさが大きすぎます")?;
+        n = n.checked_mul(a as u64).ok_or(tr("FITS のデータの大きさが大きすぎます", "FITS data size is too large"))?;
     }
-    let n = n.checked_add(pcount as u64).ok_or("FITS のデータの大きさが大きすぎます")?;
+    let n = n.checked_add(pcount as u64).ok_or(tr("FITS のデータの大きさが大きすぎます", "FITS data size is too large"))?;
     n.checked_mul(gcount as u64)
         .and_then(|v| v.checked_mul(bitpix.unsigned_abs() / 8))
-        .ok_or_else(|| "FITS のデータの大きさが大きすぎます".to_string())
+        .ok_or_else(|| tr("FITS のデータの大きさが大きすぎます", "FITS data size is too large").to_string())
 }
 
 /// HDU を順に読む。先頭の HDU が読めなければ Err。2 つ目以降が壊れていればそこで止める(astropy と同じく読めた分は使う)。
@@ -394,7 +396,7 @@ pub(crate) fn scan_hdus(src: &mut Src) -> Result<Vec<Hdu>, String> {
     let mut off = 0u64;
     let len = src.len();
     if len == 0 {
-        return Err("FITS が空か壊れています (0 バイト)".to_string());
+        return Err(tr("FITS が空か壊れています (0 バイト)", "FITS file is empty or corrupt (0 bytes)").to_string());
     }
     while off < len {
         let idx = hdus.len();
@@ -429,7 +431,7 @@ pub(crate) fn scan_hdus(src: &mut Src) -> Result<Vec<Hdu>, String> {
         if nonstandard || broken {
             break;
         }
-        let padded = size.div_ceil(BLOCK).checked_mul(BLOCK).ok_or("FITS のデータの大きさが大きすぎます")?;
+        let padded = size.div_ceil(BLOCK).checked_mul(BLOCK).ok_or(tr("FITS のデータの大きさが大きすぎます", "FITS data size is too large"))?;
         off = match data_start.checked_add(padded) {
             Some(o) => o,
             None => break,
@@ -501,7 +503,7 @@ impl FileArray<'_> {
         let bpp = self.bpp();
         let total: usize = self.shape.iter().product();
         if start.checked_add(out.len()).is_none_or(|e| e > total) {
-            return Err("配列の範囲外を読もうとしました".into());
+            return Err(tr("配列の範囲外を読もうとしました", "Tried to read outside the array").into());
         }
         let need = out.len().min(READ_CHUNK) * bpp;
         if self.scratch.len() < need {
@@ -622,10 +624,10 @@ fn blank_value(cards: &[Card]) -> Result<Option<f64>, String> {
         Some(CardValue::Float(f)) => Ok(Some(*f)),
         Some(CardValue::Bool(b)) => Ok(Some(if *b { 1.0 } else { 0.0 })),
         Some(CardValue::Str(s)) => {
-            s.trim().parse::<f64>().map(Some).map_err(|_| format!("FITS の BLANK を数として読めません: '{s}'"))
+            s.trim().parse::<f64>().map(Some).map_err(|_| zahyou_i18n::trf!("FITS の BLANK を数として読めません: '{s}'", "Cannot read FITS BLANK as a number: '{s}'"))
         }
         // 値の無い BLANK(astropy の Undefined)は float() できない
-        Some(CardValue::None) => Err("FITS の BLANK に値がありません".to_string()),
+        Some(CardValue::None) => Err(tr("FITS の BLANK に値がありません", "FITS BLANK has no value").to_string()),
     }
 }
 
@@ -634,7 +636,7 @@ pub(crate) fn load_fits(path: &Path) -> Result<FitsImage, String> {
     let mut src = Src::open(path)?;
     let hdus = scan_hdus(&mut src)?;
     let Some(pick) = pick_hdu(&hdus) else {
-        return Err("画像データを含む HDU が FITS の中にありません。".to_string());
+        return Err(tr("画像データを含む HDU が FITS の中にありません。", "The FITS file has no HDU containing image data.").to_string());
     };
     let hdu = &hdus[pick];
     let mut notes = Vec::new();
@@ -654,8 +656,9 @@ pub(crate) fn load_fits(path: &Path) -> Result<FitsImage, String> {
             // 画像 HDU は PCOUNT = 0・GCOUNT = 1 なので、走査で求めた大きさがそのまま画素の分
             let need = hdu.data_len;
             if hdu.data_start.saturating_add(need) > src.len() {
-                return Err(format!(
+                return Err(zahyou_i18n::trf!(
                     "FITS のデータが途中で切れています (HDU[{}] に {need} バイト要るところ、{} バイトしかありません)",
+                    "FITS data is truncated (HDU[{}] needs {need} bytes but only {} are available)",
                     hdu.index,
                     src.len().saturating_sub(hdu.data_start)
                 ));

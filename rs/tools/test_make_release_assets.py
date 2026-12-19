@@ -307,13 +307,15 @@ class AssembleTest(unittest.TestCase):
     def test_plan_names(self):
         p = mra.plan_assets(Path("zahyou.exe"), "7.0.0-beta.1", "v4")
         self.assertEqual(list(p.files), ["zahyou.exe", "zahyou_v7_beta.ipynb", "zahyou_engine.py",
-                                         "zahyou-manual-v4.pdf", "LICENSE.txt", "THIRD-PARTY-NOTICES.md"])
+                                         "zahyou-manual-v4.pdf", "zahyou-manual-v4-en.pdf",
+                                         "LICENSE.txt", "THIRD-PARTY-NOTICES.md"])
         self.assertEqual(p.files["THIRD-PARTY-NOTICES.md"], mra.RS_DIR / "THIRD-PARTY-NOTICES.md")
         self.assertEqual(p.files["zahyou_v7_beta.ipynb"], mra.REPO_DIR / "zahyou_v7.ipynb")
         # 正式版は zahyou_v7.ipynb の名前で配る(元はどちらもリポジトリ直下の zahyou_v7.ipynb)
         p = mra.plan_assets(Path("zahyou.exe"), "7.0.0", "v4")
         self.assertEqual(list(p.files), ["zahyou.exe", "zahyou_v7.ipynb", "zahyou_engine.py",
-                                         "zahyou-manual-v4.pdf", "LICENSE.txt", "THIRD-PARTY-NOTICES.md"])
+                                         "zahyou-manual-v4.pdf", "zahyou-manual-v4-en.pdf",
+                                         "LICENSE.txt", "THIRD-PARTY-NOTICES.md"])
         self.assertEqual(p.files["zahyou_v7.ipynb"], mra.REPO_DIR / "zahyou_v7.ipynb")
         # メジャーバージョンが上がれば、元も配る名前も上がる
         p = mra.plan_assets(Path("zahyou.exe"), "8.0.0", "v4")

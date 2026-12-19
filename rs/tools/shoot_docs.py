@@ -5,6 +5,7 @@
     python rs/tools/shoot_docs.py --out <フォルダー>      # 別の場所へ書く(見比べたいとき)
     python rs/tools/shoot_docs.py --offline              # 方法を「オフラインのみ」にして撮る
     python rs/tools/shoot_docs.py --only app-help        # 1 枚だけ(その写真を含む撮影だけ走らせる)
+    python rs/tools/shoot_docs.py --lang en              # 英語の画面で撮って docs/img/en へ書く(英語版のマニュアル用)
 
 - exe は既定で rs/target/release/zahyou.exe(CARGO_TARGET_DIR があればその下)。--exe で指定できる。
 - 撮るたびに一時フォルダーを作り、ZAHYOU_CACHE・ZAHYOU_SETTINGS・LOCALAPPDATA をそこへ向ける。
@@ -68,8 +69,26 @@ APIKEY_BOX = (6, 380, 347, 742)  # --left-end で下までスクロールした�
 INDEX_BOX = (8, 284, 432, 744)  # ［準備］タブの「インデックスファイル」の枠(v12 で上の一覧表に「クロスマッチ表」の行が増え、22 pt 下がった)
 
 
-def shots(image: str) -> list[dict]:
+# 英語の画面は左の列が約 25 広く(英語のラベルが長いため)、図の欄がその分だけ右へずれる。v13 の英語の画面で合わせた
+EN_BOXES = {
+    NUMBERS: (396, 89, 1173, 178),
+    TARGET_BOX: (6, 91, 372, 320),
+    TOOLBAR: (401, 712, 792, 746),
+    FIGURE: (400, 214, 1173, 711),
+    APIKEY_BOX: (6, 380, 372, 742),
+}
+
+
+def shots(image: str, lang: str = "ja") -> list[dict]:
     """撮影の一覧。1 回の撮影から何枚か切り抜く。net が "block" なら通信を手元で止める("open" はネットのまま)"""
+    plan = _shots(image)
+    if lang == "en":
+        for s in plan:
+            s["crops"] = {k: EN_BOXES.get(v, v) if v is not None else None for k, v in s["crops"].items()}
+    return plan
+
+
+def _shots(image: str) -> list[dict]:
     run = ["--tab", "run", "--run", "--image", image]
     return [
         {"name": "analyze", "net": "block", "args": run + ["--target", TARGET, "--out-tab", "orig", "--light"],
@@ -140,7 +159,7 @@ def network_blocked(exe: Path) -> bool:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def shoot(exe: Path, spec: dict, raw_dir: Path, gui: dict, block: bool) -> Path:
+def shoot(exe: Path, spec: dict, raw_dir: Path, gui: dict, block: bool, lang: str = "ja") -> Path:
     """一時フォルダーの設定で exe に 1 枚撮らせる。撮れた PNG のパスを返す"""
     tmp = Path(tempfile.mkdtemp(prefix=f"zahyou-shot-{spec['name']}-"))
     try:
@@ -151,7 +170,7 @@ def shoot(exe: Path, spec: dict, raw_dir: Path, gui: dict, block: bool) -> Path:
             (tmp / "gui.json").write_text(json.dumps(gui, ensure_ascii=False), encoding="utf-8")
         out = raw_dir / f"{spec['name']}.png"
         out.unlink(missing_ok=True)
-        r = subprocess.run([str(exe), "--shot", str(out), *spec["args"]], env=child_env(tmp, block), timeout=900)
+        r = subprocess.run([str(exe), "--lang", lang, "--shot", str(out), *spec["args"]], env=child_env(tmp, block), timeout=900)
         if r.returncode != 0 or not out.exists():
             raise SystemExit(f"撮れませんでした: {spec['name']}(終了コード {r.returncode})")
         return out
@@ -175,11 +194,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--exe", type=Path, default=default_exe())
     ap.add_argument("--image", type=Path, default=DEFAULT_IMAGE, help="解析させる画像(既定は基準の実写)")
-    ap.add_argument("--out", type=Path, default=REPO_DIR / "docs" / "img")
+    ap.add_argument("--out", type=Path, help="書く先(既定は docs/img、--lang en なら docs/img/en)")
+    ap.add_argument("--lang", choices=("ja", "en"), default="ja", help="画面の言語")
     ap.add_argument("--raw", type=Path, help="切り抜く前の撮影をここに残す")
     ap.add_argument("--offline", action="store_true", help="方法を「オフラインのみ」にする")
     ap.add_argument("--only", action="append", default=[], help="この名前の写真だけ(app-help など。何度でも)")
     a = ap.parse_args()
+    if a.out is None:
+        a.out = REPO_DIR / "docs" / "img" / ("en" if a.lang == "en" else "")
 
     if not a.exe.exists():
         print(f"exe がありません: {a.exe}(cargo build --release -p zahyou)", file=sys.stderr)
@@ -191,7 +213,7 @@ def main() -> int:
     raw_dir = a.raw or Path(tempfile.mkdtemp(prefix="zahyou-shot-raw-"))
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    plan = shots(str(a.image))
+    plan = shots(str(a.image), a.lang)
     if a.only:
         plan = [s for s in plan if any(n in s["crops"] for n in a.only)]
         if not plan:
@@ -214,7 +236,7 @@ def main() -> int:
         for spec in plan:
             block = spec["net"] == "block"
             gui = run_gui if "--run" in spec["args"] else base_gui
-            raw = shoot(a.exe, spec, raw_dir, gui, block)
+            raw = shoot(a.exe, spec, raw_dir, gui, block, a.lang)
             for name, box in spec["crops"].items():
                 if a.only and name not in a.only:
                     continue

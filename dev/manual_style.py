@@ -51,10 +51,21 @@ def register_fonts():
                                   italic=CODE, boldItalic=CODE_B)
 
 
+# 英語版(make_manual_en.py)は use_english() を呼んでから S() を組み立てる。日本語版の PDF は変わらない
+WORD_WRAP = "CJK"     # 日本語は空白で折り返せないので必須。英語は単語の途中で切らないよう None
+NUM_SEP = "　"        # 見出しの番号と題の間(英語は半角の空白 2 つ)
+
+
+def use_english():
+    global WORD_WRAP, NUM_SEP
+    WORD_WRAP = None
+    NUM_SEP = "  "
+
+
 def _p(name, size, leading, **kw):
     kw.setdefault("fontName", JP)
     kw.setdefault("textColor", INK)
-    kw.setdefault("wordWrap", "CJK")     # 日本語は空白で折り返せないので必須
+    kw.setdefault("wordWrap", WORD_WRAP)
     return ParagraphStyle(name, fontSize=size, leading=leading, **kw)
 
 
@@ -123,7 +134,7 @@ class TocMark(Flowable):
 
 def h1(text, st, num=None, toc=True):
     """章見出し — 帯付き。toc=False なら目次には載せない。"""
-    label = f"{num}　{text}" if num else text
+    label = f"{num}{NUM_SEP}{text}" if num else text
     t = Table([[Paragraph(label, st.h1)]], colWidths=[CONTENT_W], rowHeights=[9 * mm])
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), ACCENT),
@@ -140,7 +151,7 @@ def h1(text, st, num=None, toc=True):
 
 def h2(text, st, num=None):
     """節見出し。目次にも載せる。"""
-    label = f"{num}　{text}" if num else text
+    label = f"{num}{NUM_SEP}{text}" if num else text
     return [TocMark(1, label), Paragraph(label, st.h2)]
 
 

@@ -492,7 +492,7 @@ pub fn render_png(fig: &Figure, opts: &RenderOptions) -> Result<Vec<u8>, PlotErr
 /// フォントを指定して PNG に(None なら文字を描かない)。
 pub fn render_png_with(fig: &Figure, opts: &RenderOptions, fonts: Option<&Fonts>) -> Result<Vec<u8>, PlotError> {
     let pm = render_pixmap(fig, opts, fonts)?;
-    pm.encode_png().map_err(|e| PlotError::Render(format!("PNG にできません: {e}")))
+    pm.encode_png().map_err(|e| PlotError::Render(zahyou_i18n::trf!("PNG にできません: {e}", "Cannot encode PNG: {e}")))
 }
 
 /// 図を PNG のファイルに書く。
@@ -759,7 +759,7 @@ fn stroke(width: f64, cap: LineCap, join: LineJoin, dash: Option<[f32; 2]>, ppt:
 
 fn render_pixmap(fig: &Figure, opts: &RenderOptions, fonts: Option<&Fonts>) -> Result<Pixmap, PlotError> {
     let (w, h) = figure_size(fig, opts);
-    let mut pm = Pixmap::new(w, h).ok_or_else(|| PlotError::Render(format!("{w}×{h} の画像を作れません")))?;
+    let mut pm = Pixmap::new(w, h).ok_or_else(|| PlotError::Render(zahyou_i18n::trf!("{w}×{h} の画像を作れません", "Cannot create a {w}×{h} image")))?;
     let ppt = dpi(opts) / 72.0;
     let theme = opts.theme;
     let c = Content::new(fig, opts);

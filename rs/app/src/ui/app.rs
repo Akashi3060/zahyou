@@ -19,6 +19,7 @@ use super::theme::{self, Theme};
 use super::widgets::Placed;
 use super::worker::{self, Job, LogTo, Msg};
 use crate::APP_VER;
+use zahyou_i18n::{tr, trf};
 
 pub const APP_NAME: &str = "zahyou";
 
@@ -27,10 +28,10 @@ pub const APP_NAME: &str = "zahyou";
 /// 解析ログの見出し(pipeline の「  zahyou バージョン   画像名」)は Python の基準値と比べる行なので、そちらには添えない
 pub fn startup_line(fonts: &str) -> String {
     let kind = match zahyou_net::update::prerelease_label(APP_VER) {
-        Some(l) => format!("{l}・Rust 版"),
-        None => "Rust 版".to_string(),
+        Some(l) => trf!("{l}・Rust 版", "{l}, Rust edition"),
+        None => tr("Rust 版", "Rust edition").to_string(),
     };
-    format!("{APP_NAME} {APP_VER} ({kind})   フォント: {fonts}")
+    trf!("{APP_NAME} {APP_VER} ({kind})   フォント: {fonts}", "{APP_NAME} {APP_VER} ({kind})   Fonts: {fonts}")
 }
 
 /// 上のタブ
@@ -86,10 +87,24 @@ pub struct Options {
 }
 
 /// 結果の 3 つの数字の見出しの既定
-pub const CAPS_TARGET: [&str; 3] = ["画像中心から目標までの距離", "赤経 (RA) 方向", "赤緯 (Dec) 方向"];
-pub const DETAIL_START: &str = "画像を選んで「解析を実行」を押してください。";
-/// 「オンラインのみ」で API キーの欄が空のときの知らせ(始めない)
+pub fn caps_target() -> [&'static str; 3] {
+    [
+        tr("画像中心から目標までの距離", "Distance from image center to target"),
+        tr("赤経 (RA) 方向", "RA direction"),
+        tr("赤緯 (Dec) 方向", "Dec direction"),
+    ]
+}
+pub fn detail_start() -> &'static str {
+    tr("画像を選んで「解析を実行」を押してください。", "Select an image and press \"Run analysis\".")
+}
+/// 「オンラインのみ」で API キーの欄が空のときの知らせ(始めない)。日本語の原文。画面に出すのは `online_needs_key()`
 pub const ONLINE_NEEDS_KEY: &str = "API キーが空です。\n「オンラインのみ」には nova.astrometry.net の API キーが要ります。\n[解析] の「API キー」の欄に入れるか (「元に戻す」で既定のキーに戻ります)、\n「方法」を「自動」か「オフラインのみ」にしてください。";
+pub fn online_needs_key() -> &'static str {
+    tr(
+        ONLINE_NEEDS_KEY,
+        "The API key is empty.\n\"Online only\" requires a nova.astrometry.net API key.\nEnter one in the \"API key\" field on the [Analyze] tab (\"Reset\" restores the default key),\nor set \"Method\" to \"Auto\" or \"Offline only\".",
+    )
+}
 
 pub struct ZahyouApp {
     pub s: Settings,
@@ -161,7 +176,12 @@ pub struct ZahyouApp {
 
 impl ZahyouApp {
     pub fn new(ctx: &egui::Context, fonts: FontReport, opts: Options) -> ZahyouApp {
-        let s = Settings::load();
+        let mut s = Settings::load();
+        if zahyou_i18n::is_forced() {
+            s.lang = zahyou_i18n::lang();
+        } else {
+            zahyou_i18n::set_lang(s.lang);
+        }
         let th = theme::theme(s.theme);
         let (tx, rx) = channel();
         let mut marks = BTreeMap::new();
@@ -174,9 +194,9 @@ impl ZahyouApp {
             th,
             opts,
             tab: TopTab::Run,
-            caps: CAPS_TARGET.map(String::from),
+            caps: caps_target().map(String::from),
             vals: ["—", "—", "—"].map(String::from),
-            detail: DETAIL_START.into(),
+            detail: detail_start().into(),
             figs: [None, None],
             fig_src: [None, None],
             log_run: String::new(),
@@ -190,8 +210,8 @@ impl ZahyouApp {
             rx,
             ctx: ctx.clone(),
             env_state: None,
-            env_rows: [(None, "未確認".into()), (None, "未確認".into()), (None, "未確認".into())],
-            gaia_row: (None, "未確認".into()),
+            env_rows: [(None, tr("未確認", "Not checked").into()), (None, tr("未確認", "Not checked").into()), (None, tr("未確認", "Not checked").into())],
+            gaia_row: (None, tr("未確認", "Not checked").into()),
             lbl_env: String::new(),
             marks,
             show_api_key: false,
@@ -220,7 +240,7 @@ impl ZahyouApp {
         self.log_run_line(&startup_line(&self.fonts.summary()));
         // 開いた描き方と GPU(問い合わせのときに分かるように。ウィンドウを出さない自己診断・テストでは空)
         if let Some(r) = crate::RENDER_INFO.get() {
-            self.log_run_line(&format!("描画: {r}"));
+            self.log_run_line(&trf!("描画: {r}", "Rendering: {r}"));
         }
         if self.opts.no_startup_checks {
             return;
@@ -238,16 +258,23 @@ impl ZahyouApp {
             let st = survey::survey(&dir);
             let idx = &st.index;
             if st.ready {
-                let fov = idx.fov.map(|(a, b)| format!(" / 画角 {}′〜{}′", survey::g(a), survey::g(b))).unwrap_or_default();
-                job.log(&format!("✅ オフライン解析できます (インデックスファイル {} 個{fov})", idx.files));
+                let fov = idx.fov.map(|(a, b)| trf!(" / 画角 {}′〜{}′", " / FOV {}′–{}′", survey::g(a), survey::g(b))).unwrap_or_default();
+                job.log(&trf!(
+                    "✅ オフライン解析できます (インデックスファイル {} 個{fov})",
+                    "✅ Offline analysis is available ({} index files{fov})",
+                    idx.files
+                ));
             } else {
-                job.log("❌ オフライン解析はまだ使えません。");
+                job.log(tr("❌ オフライン解析はまだ使えません。", "❌ Offline analysis is not available yet."));
             }
             for m in &st.notes {
                 job.log(&format!("  ⚠️ {m}"));
             }
             if !st.ready {
-                job.log("「まとめて準備する」を押すと、インデックスファイルをダウンロードします。");
+                job.log(tr(
+                    "「まとめて準備する」を押すと、インデックスファイルをダウンロードします。",
+                    "Press \"Set up everything\" to download the index files.",
+                ));
             }
             job.send(Msg::Env(Box::new(st)));
         });
@@ -276,7 +303,7 @@ impl ZahyouApp {
     /// 重い処理を 1 本だけ走らせる(Python の _bg)。動いていれば断る。
     pub fn bg(&mut self, host: Host, label: &str, to: LogTo, f: impl FnOnce(&Job) -> String + Send + 'static) -> bool {
         if self.busy {
-            self.info(host, "いま別の処理が動いています。");
+            self.info(host, tr("いま別の処理が動いています。", "Another task is already running."));
             return false;
         }
         self.busy = true;
@@ -317,8 +344,8 @@ impl ZahyouApp {
                 }
                 Msg::Saved(r) => {
                     self.status = match r {
-                        Ok(p) => format!("図を保存しました: {p}"),
-                        Err(e) => format!("図を保存できませんでした: {e}"),
+                        Ok(p) => trf!("図を保存しました: {p}", "Figure saved: {p}"),
+                        Err(e) => trf!("図を保存できませんでした: {e}", "Could not save the figure: {e}"),
                     };
                 }
                 Msg::Done(final_msg) => {
@@ -335,7 +362,7 @@ impl ZahyouApp {
                             LogTo::Env => self.log_env_line(&l),
                         }
                     }
-                    self.status = "失敗しました。ログを見てください。".into();
+                    self.status = tr("失敗しました。ログを見てください。", "Failed. See the log.").into();
                 }
             }
         }
@@ -440,6 +467,14 @@ impl ZahyouApp {
         self.save_settings();
     }
 
+    /// 画面とログの言語を切り替える(次の描画から全部の文字が変わる。出したログはそのまま)
+    pub fn set_lang(&mut self, l: zahyou_i18n::Lang) {
+        self.s.lang = l;
+        zahyou_i18n::set_lang(l);
+        self.ctx.send_viewport_cmd(egui::ViewportCommand::Title(crate::window_title()));
+        self.save_settings();
+    }
+
     pub fn set_theme(&mut self, name: super::theme::ThemeName) {
         self.s.theme = name;
         self.th = theme::theme(name);
@@ -449,17 +484,21 @@ impl ZahyouApp {
     // ============================================================ 解析 ===
     pub fn choose_image(&mut self, host: Host) {
         let picked = Self::file_dialog(host)
-            .set_title("天体画像を選ぶ")
-            .add_filter("天体画像", &["fits", "fit", "fts", "fz", "png", "jpg", "jpeg", "tif", "tiff"])
+            .set_title(tr("天体画像を選ぶ", "Select an astronomical image"))
+            .add_filter(tr("天体画像", "Astronomical images"), &["fits", "fit", "fts", "fz", "png", "jpg", "jpeg", "tif", "tiff"])
             .add_filter("FITS", &["fits", "fit", "fts", "fz"])
-            .add_filter("画像", &["png", "jpg", "jpeg", "tif", "tiff"])
-            .add_filter("すべて", &["*"])
+            .add_filter(tr("画像", "Images"), &["png", "jpg", "jpeg", "tif", "tiff"])
+            .add_filter(tr("すべて", "All files"), &["*"])
             .pick_file();
         if let Some(p) = picked {
             self.s.image = p.display().to_string();
             if let Ok(m) = std::fs::metadata(&p) {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                self.log_run_line(&format!("画像を選びました: {name}  ({:.1} MB)", m.len() as f64 / 1024.0 / 1024.0));
+                self.log_run_line(&trf!(
+                    "画像を選びました: {name}  ({:.1} MB)",
+                    "Image selected: {name}  ({:.1} MB)",
+                    m.len() as f64 / 1024.0 / 1024.0
+                ));
             }
         }
     }
@@ -472,7 +511,11 @@ impl ZahyouApp {
             self.tab = TopTab::Run;
             if let Ok(m) = std::fs::metadata(&p) {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                self.log_run_line(&format!("画像を選びました: {name}  ({:.1} MB)", m.len() as f64 / 1024.0 / 1024.0));
+                self.log_run_line(&trf!(
+                    "画像を選びました: {name}  ({:.1} MB)",
+                    "Image selected: {name}  ({:.1} MB)",
+                    m.len() as f64 / 1024.0 / 1024.0
+                ));
             }
         }
     }
@@ -481,13 +524,16 @@ impl ZahyouApp {
     pub fn start_analysis(&mut self, host: Host) {
         let path = self.s.image.trim().to_string();
         if path.is_empty() || !Path::new(&path).exists() {
-            self.warn(host, "画像を選んでください。");
+            self.warn(host, tr("画像を選んでください。", "Please select an image."));
             return;
         }
         if self.s.mode == Mode::StarName && self.s.name.trim().is_empty() {
             self.warn(
                 host,
-                "目標の天体名を入れてください。\n目標を決めずに画像の向きだけ知りたいときは「指定しない (完全ブラインド)」を選んでください。",
+                tr(
+                    "目標の天体名を入れてください。\n目標を決めずに画像の向きだけ知りたいときは「指定しない (完全ブラインド)」を選んでください。",
+                    "Please enter the target's star name.\nIf you only want the image orientation without choosing a target, select \"None (fully blind)\".",
+                ),
             );
             return;
         }
@@ -502,24 +548,24 @@ impl ZahyouApp {
             return;
         }
         if self.busy {
-            self.info(host, "いま別の処理が動いています。");
+            self.info(host, tr("いま別の処理が動いています。", "Another task is already running."));
             return;
         }
         self.log_run.clear();
         self.clear_figures();
         // v6 は見出しを戻していなかった(ブラインドのあとに目標ありで解くと見出しが違ったまま)
-        self.caps = CAPS_TARGET.map(String::from);
+        self.caps = caps_target().map(String::from);
         self.vals = ["—", "—", "—"].map(String::from);
-        self.detail = "解析しています...".into();
+        self.detail = tr("解析しています...", "Analyzing...").into();
         self.out_tab = ResultTab::Log; // こちらからの切り替え(好みとしては覚えない)
         let params = bridge::params(&self.s);
         let debug_wcs = self.opts.debug_wcs.clone();
         self.save_settings();
         let cancel = self.cancel.clone();
-        self.bg(host, "解析しています...", LogTo::Run, move |job| {
+        self.bg(host, tr("解析しています...", "Analyzing..."), LogTo::Run, move |job| {
             let log = |l: &str| job.log(l);
             let r = bridge::run(&params, debug_wcs.as_deref(), &cancel, &log);
-            let msg = if job.cancelled() { "中止しました。".to_string() } else { r.status.clone() };
+            let msg = if job.cancelled() { tr("中止しました。", "Stopped.").to_string() } else { r.status.clone() };
             job.send(Msg::Run(Box::new(r)));
             msg
         });
@@ -532,11 +578,11 @@ impl ZahyouApp {
 
     fn show_result(&mut self, r: ResultView) {
         if r.cancelled || self.cancel.load(Ordering::Relaxed) {
-            self.detail = "中止しました。".into();
+            self.detail = tr("中止しました。", "Stopped.").into();
             return;
         }
         if !r.solved {
-            self.detail = "解けませんでした。ログを見てください。".into();
+            self.detail = tr("解けませんでした。ログを見てください。", "Not solved. See the Log tab.").into();
             return;
         }
         match &r.numbers {
@@ -580,10 +626,10 @@ impl ZahyouApp {
     /// 「中止」
     pub fn cancel(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
-        self.status = "中止しています...".into();
+        self.status = tr("中止しています...", "Stopping...").into();
         let to = self.log_target;
         self.log_to(to, "");
-        self.log_to(to, "■ 中止します (数秒で止まります)...");
+        self.log_to(to, tr("■ 中止します (数秒で止まります)...", "■ Stopping (this takes a few seconds)..."));
     }
 
     /// 図を保存する(「画像を保存」)
@@ -594,16 +640,16 @@ impl ZahyouApp {
         // v6 と同じく、拡大・移動しているならその範囲のまま保存する(ダイアログを開く前の表示で決める)
         let view = self.figs.get(which).and_then(|f| f.as_ref()).and_then(|f| f.zoomed_view());
         let Some(path) = Self::file_dialog(host)
-            .set_title("図を保存")
+            .set_title(tr("図を保存", "Save figure"))
             .set_file_name("image.png")
-            .add_filter("PNG 画像", &["png"])
+            .add_filter(tr("PNG 画像", "PNG image"), &["png"])
             .save_file()
         else {
             return;
         };
         let dark = self.s.theme == super::theme::ThemeName::Dark;
         let job = self.job(LogTo::Run);
-        self.status = "図を保存しています...".into();
+        self.status = tr("図を保存しています...", "Saving the figure...").into();
         worker::spawn_quiet(job, "save-figure", move |job| {
             let r = bridge::save_figure(&src.source, &path, dark, view).map(|_| path.display().to_string());
             job.send(Msg::Saved(r));
@@ -618,12 +664,15 @@ impl ZahyouApp {
 
     // ============================================================ 準備 ===
     pub fn choose_indexdir(&mut self, host: Host) {
-        if let Some(d) = Self::file_dialog(host).set_title("インデックスファイルの置き場所").pick_folder() {
+        if let Some(d) = Self::file_dialog(host).set_title(tr("インデックスファイルの置き場所", "Index file folder")).pick_folder() {
             let d = d.display().to_string();
             self.s.indexdir = d.clone();
             self.forget_env();
-            self.log_env_line(&format!("インデックスファイルの置き場所: {d}"));
-            self.log_env_line("  「状態を確認」を押すと、この場所で調べ直します。");
+            self.log_env_line(&trf!("インデックスファイルの置き場所: {d}", "Index file folder: {d}"));
+            self.log_env_line(tr(
+                "  「状態を確認」を押すと、この場所で調べ直します。",
+                "  Press \"Check status\" to check this folder again.",
+            ));
         }
     }
 
@@ -631,26 +680,32 @@ impl ZahyouApp {
     /// (古い結果で「足りないスケールなし」などと判断しないように)。
     pub fn forget_env(&mut self) {
         self.env_state = None;
-        self.env_rows = [(None, "未確認".into()), (None, "未確認".into()), (None, "未確認".into())];
-        self.gaia_row = (None, "未確認".into());
+        self.env_rows = [(None, tr("未確認", "Not checked").into()), (None, tr("未確認", "Not checked").into()), (None, tr("未確認", "Not checked").into())];
+        self.gaia_row = (None, tr("未確認", "Not checked").into());
         self.lbl_env.clear();
     }
 
     /// 「状態を確認」
     pub fn survey(&mut self, host: Host) {
         let dir = self.index_dir();
-        self.bg(host, "インデックスファイルを調べています...", LogTo::Env, move |job| {
+        self.bg(host, tr("インデックスファイルを調べています...", "Checking the index files..."), LogTo::Env, move |job| {
             let log = |l: &str| job.log(l);
             log(&"=".repeat(56));
-            log("状態を確認しています (インデックスファイルを 1 本ずつ検査します)...");
+            log(tr(
+                "状態を確認しています (インデックスファイルを 1 本ずつ検査します)...",
+                "Checking status (verifying the index files one by one)...",
+            ));
             let st = survey::survey(&dir);
             survey::report(&st, &log);
             let msg = if st.ready {
-                log("✅ オフライン解析できます。");
-                "オフライン解析できます。"
+                log(tr("✅ オフライン解析できます。", "✅ Offline analysis is available."));
+                tr("オフライン解析できます。", "Offline analysis is available.")
             } else {
-                log("❌ まだ足りません。「まとめて準備する」を押してください。");
-                "まだ準備が要ります。"
+                log(tr(
+                    "❌ まだ足りません。「まとめて準備する」を押してください。",
+                    "❌ Not ready yet. Press \"Set up everything\".",
+                ));
+                tr("まだ準備が要ります。", "Setup is still needed.")
             };
             job.send(Msg::Env(Box::new(st)));
             msg.to_string()
@@ -665,27 +720,34 @@ impl ZahyouApp {
         let idx = &st.index;
         let chk = &st.check;
         self.env_rows[0] = if !idx.ok {
-            (Some(false), format!("{} にありません", idx.dir.display()))
+            (Some(false), trf!("{} にありません", "Not found in {}", idx.dir.display()))
         } else {
-            let mut text = format!("{} ファイル / {}", idx.files, zahyou_net::human(idx.bytes as f64));
+            let mut text = trf!("{} ファイル / {}", "{} files / {}", idx.files, zahyou_net::human(idx.bytes as f64));
             if !idx.partial.is_empty() {
                 let p: Vec<String> = idx.partial.keys().map(|s| s.to_string()).collect();
-                text += &format!("  (未完了 {})", p.join(", "));
+                text += &trf!("  (未完了 {})", "  (incomplete: {})", p.join(", "));
             }
             (Some(idx.partial.is_empty()), text)
         };
         self.env_rows[1] = if chk.checked == 0 {
-            (Some(false), "調べるものがありません".into())
+            (Some(false), tr("調べるものがありません", "Nothing to check").into())
         } else if !chk.bad.is_empty() {
-            (Some(false), format!("{} / {} ファイルに問題", chk.bad.len(), chk.checked))
+            (Some(false), trf!("{} / {} ファイルに問題", "{} of {} files have problems", chk.bad.len(), chk.checked))
         } else {
-            (Some(true), format!("{} ファイルとも正常", chk.checked))
+            (Some(true), trf!("{} ファイルとも正常", "All {} files are OK", chk.checked))
         };
-        self.env_rows[2] = (Some(st.ready), if st.ready { "オフライン解析できます" } else { "まだ足りません" }.into());
+        self.env_rows[2] = (
+            Some(st.ready),
+            if st.ready { tr("オフライン解析できます", "Offline analysis is available") } else { tr("まだ足りません", "Not ready yet") }.into(),
+        );
         self.gaia_row = survey::gaia_row(&st.gaia);
-        let mut msg = format!("オフライン解析: {}", if st.ready { "使えます" } else { "まだ準備が要ります" });
+        let mut msg = trf!(
+            "オフライン解析: {}",
+            "Offline analysis: {}",
+            if st.ready { tr("使えます", "available") } else { tr("まだ準備が要ります", "setup still needed") }
+        );
         if let Some((a, b)) = idx.fov {
-            msg += &format!(" / 解ける画角 {}′〜{}′", survey::g(a), survey::g(b));
+            msg += &trf!(" / 解ける画角 {}′〜{}′", " / solvable FOV {}′–{}′", survey::g(a), survey::g(b));
         }
         self.lbl_env = msg;
         // 既にあるスケールは外しておく
@@ -717,19 +779,25 @@ impl ZahyouApp {
         let (Ok(focal), Ok(sensor)) = (focal, sensor) else {
             self.info(
                 host,
-                "焦点距離とセンサー横幅 [mm] を入れてください。\n例: 焦点距離 800、センサー横幅 7.4 (1/1.8 型)\n分からなければ、画像 1 枚を解析すると下に「逆算した焦点距離」が出ます。\n\n[解析] タブで画像を選んでおくと、切り出した縦横も見て選びます。",
+                tr(
+                    "焦点距離とセンサー横幅 [mm] を入れてください。\n例: 焦点距離 800、センサー横幅 7.4 (1/1.8 型)\n分からなければ、画像 1 枚を解析すると下に「逆算した焦点距離」が出ます。\n\n[解析] タブで画像を選んでおくと、切り出した縦横も見て選びます。",
+                    "Enter the focal length and sensor width [mm].\nExample: focal length 800, sensor width 7.4 (1/1.8 inch)\nIf you don't know them, analyze one image and the \"back-calculated focal length\" will appear below.\n\nIf you select an image on the [Analyze] tab beforehand, its width and height are also taken into account.",
+                ),
             );
             return;
         };
         let dir = self.index_dir();
         let path = self.s.image.trim().to_string();
-        self.bg(host, "画角を調べています...", LogTo::Env, move |job| {
+        self.bg(host, tr("画角を調べています...", "Working out the field of view..."), LogTo::Env, move |job| {
             let log = |l: &str| job.log(l);
             // 押したときの置き場所で数え直す(前に調べた結果は置き場所を変える前のものかもしれない)
             let have = survey::survey(&dir).index.scales;
             let Some(fov_w) = zahyou_net::fov_arcmin(focal, sensor) else {
-                log("焦点距離とセンサー横幅から画角を出せません (0 や数でない値)。");
-                return "焦点距離とセンサー横幅を確かめてください。".into();
+                log(tr(
+                    "焦点距離とセンサー横幅から画角を出せません (0 や数でない値)。",
+                    "Cannot work out the field of view from the focal length and sensor width (zero or not a number).",
+                ));
+                return tr("焦点距離とセンサー横幅を確かめてください。", "Please check the focal length and sensor width.").into();
             };
             let mut fov_h = None;
             if !path.is_empty() && Path::new(&path).exists() {
@@ -737,29 +805,45 @@ impl ZahyouApp {
                     Ok((nx, ny)) => {
                         let h = fov_w * ny as f64 / nx as f64;
                         fov_h = Some(h);
-                        log(&format!("画像 {nx} x {ny} 画素 → 画角 {fov_w:.1}′ x {h:.1}′"));
+                        log(&trf!(
+                            "画像 {nx} x {ny} 画素 → 画角 {fov_w:.1}′ x {h:.1}′",
+                            "Image {nx} x {ny} pixels → FOV {fov_w:.1}′ x {h:.1}′"
+                        ));
                         if nx.max(ny) as f64 >= 1.8 * nx.min(ny) as f64 {
-                            log(&format!("  縦横比が大きいので、短辺 {:.1}′ に合うスケールも入れます。", fov_w.min(h)));
+                            log(&trf!(
+                                "  縦横比が大きいので、短辺 {:.1}′ に合うスケールも入れます。",
+                                "  The aspect ratio is large, so scales matching the short side ({:.1}′) are included too.",
+                                fov_w.min(h)
+                            ));
                         }
                     }
-                    Err(_) => log("画像の大きさを読めませんでした (LoadError)。横幅だけで選びます。"),
+                    Err(_) => log(tr(
+                        "画像の大きさを読めませんでした (LoadError)。横幅だけで選びます。",
+                        "Could not read the image size (LoadError). Selecting from the width only.",
+                    )),
                 }
             } else {
-                log(&format!(
-                    "⚠️ 横幅の画角 {fov_w:.1}′ だけで選びます。必要なスケールは短いほうの辺で決まるので、[解析] タブで画像を選んでから押し直してください。"
+                log(&trf!(
+                    "⚠️ 横幅の画角 {fov_w:.1}′ だけで選びます。必要なスケールは短いほうの辺で決まるので、[解析] タブで画像を選んでから押し直してください。",
+                    "⚠️ Selecting from the width FOV ({fov_w:.1}′) only. The scales you need depend on the shorter side, so select an image on the [Analyze] tab and press the button again."
                 ));
             }
             let want = zahyou_net::recommend_scales(fov_w, fov_h);
             let need: Vec<u32> = want.iter().copied().filter(|s| !have.contains(s)).collect();
             let mb = zahyou_net::scales_mb(&need) as f64;
-            log(&format!("  必要なスケール {}", survey::list_repr(&want)));
-            let need_s = if need.is_empty() { "なし".to_string() } else { survey::list_repr(&need) };
-            log(&format!("  まだ無いのは {need_s} (約 {:.1} GB)", mb / 1024.0));
+            log(&trf!("  必要なスケール {}", "  Scales needed: {}", survey::list_repr(&want)));
+            let need_s = if need.is_empty() { tr("なし", "none").to_string() } else { survey::list_repr(&need) };
+            log(&trf!("  まだ無いのは {need_s} (約 {:.1} GB)", "  Still missing: {need_s} (about {:.1} GB)", mb / 1024.0));
             job.send(Msg::Marks(need.clone()));
             if need.is_empty() {
-                "必要なスケールはすべてそろっています。".into()
+                tr("必要なスケールはすべてそろっています。", "All the scales you need are already installed.").into()
             } else {
-                format!("スケール {} 個にチェックを入れました (約 {:.1} GB)", need.len(), mb / 1024.0)
+                trf!(
+                    "スケール {} 個にチェックを入れました (約 {:.1} GB)",
+                    "Checked {} scales (about {:.1} GB)",
+                    need.len(),
+                    mb / 1024.0
+                )
             }
         });
     }
@@ -775,15 +859,19 @@ impl ZahyouApp {
         }
         let minfov = survey::g(zahyou_net::RECOMMENDED_MIN_FOV);
         if need.is_empty() {
-            self.log_env_line(&format!("おすすめのスケール (画角 {minfov}′ 以上) はすべてそろっています。"));
-            self.status = "おすすめのスケールはすべてそろっています。".into();
+            self.log_env_line(&trf!(
+                "おすすめのスケール (画角 {minfov}′ 以上) はすべてそろっています。",
+                "All recommended scales (FOV {minfov}′ or more) are already installed."
+            ));
+            self.status = tr("おすすめのスケールはすべてそろっています。", "All recommended scales are already installed.").into();
             return;
         }
         let mb = zahyou_net::scales_mb(&need) as f64;
-        self.log_env_line(&format!("おすすめのスケール {}", survey::list_repr(&want)));
-        self.log_env_line(&format!("  まだ無いのは {} (約 {:.1} GB)", survey::list_repr(&need), mb / 1024.0));
-        let q = format!(
+        self.log_env_line(&trf!("おすすめのスケール {}", "Recommended scales: {}", survey::list_repr(&want)));
+        self.log_env_line(&trf!("  まだ無いのは {} (約 {:.1} GB)", "  Still missing: {} (about {:.1} GB)", survey::list_repr(&need), mb / 1024.0));
+        let q = trf!(
             "画角 {minfov}′ 以上をぜんぶそろえます。\n足りないスケール {} 個 / 約 {:.1} GB を\n{} へダウンロードします。よろしいですか?\n\n回線にもよりますが、数十分かかります。\n途中で中止しても、次に押せば続きから再開します。",
+            "This will install every scale with a FOV of {minfov}′ or more.\nIt will download {} missing scales (about {:.1} GB) to\n{}. Continue?\n\nThis can take tens of minutes depending on your connection.\nIf you stop partway, pressing the button again resumes where it left off.",
             need.len(),
             mb / 1024.0,
             self.index_dir().display()
@@ -791,7 +879,7 @@ impl ZahyouApp {
         if !self.ask(host, &q) {
             // やめたらチェックも押す前に戻す(残すと、続けて「まとめて準備する」を押したときにそのスケールをダウンロードする)
             self.marks = before;
-            self.status = "やめました。".into();
+            self.status = tr("やめました。", "Cancelled.").into();
             return;
         }
         self.start_download(host, need);
@@ -801,12 +889,13 @@ impl ZahyouApp {
     pub fn download_index(&mut self, host: Host) {
         let scales = self.marked();
         if scales.is_empty() {
-            self.info(host, "ダウンロードするスケールにチェックを入れてください。");
+            self.info(host, tr("ダウンロードするスケールにチェックを入れてください。", "Check the scales you want to download."));
             return;
         }
         let mb = zahyou_net::scales_mb(&scales) as f64;
-        let q = format!(
+        let q = trf!(
             "スケール {} 個 / 約 {:.1} GB を\n{} へダウンロードします。よろしいですか?\n\n途中で中止しても、次に押せば続きから再開します。",
+            "This will download {} scales (about {:.1} GB) to\n{}. Continue?\n\nIf you stop partway, pressing the button again resumes where it left off.",
             scales.len(),
             mb / 1024.0,
             self.index_dir().display()
@@ -821,38 +910,52 @@ impl ZahyouApp {
     pub fn download_gaia_table(&mut self, host: Host) {
         let src = zahyou_net::table_source();
         if src.size == 0 {
-            self.info(host, "このバージョンの zahyou には、ダウンロードするクロスマッチ表がまだありません。");
+            self.info(
+                host,
+                tr(
+                    "このバージョンの zahyou には、ダウンロードするクロスマッチ表がまだありません。",
+                    "This version of zahyou has no crossmatch table to download yet.",
+                ),
+            );
             return;
         }
         let dir = self.index_dir();
-        let q = format!(
+        let q = trf!(
             "クロスマッチ表 (Gaia DR4、約 {:.1} GB) を\n{} へダウンロードします。よろしいですか?\n\n\
              HIP・TYC・UCAC4・SAO・XZ・ZC の全部の星表番号から、ネットにつながずに星の位置を検索できるようになります。\n\
              途中で中止しても、次に押せば続きから再開します。\n\n\
              この表は Gaia DR4 (ESA/Gaia/DPAC) から作ったもので、CC BY-NC 3.0 IGO (非営利) の下で配っています。",
+            "This will download the crossmatch table (Gaia DR4, about {:.1} GB) to\n{}. Continue?\n\n\
+             It lets you look up star positions from any HIP, TYC, UCAC4, SAO, XZ or ZC catalog number without going online.\n\
+             If you stop partway, pressing the button again resumes where it left off.\n\n\
+             This table was built from Gaia DR4 (ESA/Gaia/DPAC) and is distributed under CC BY-NC 3.0 IGO (non-commercial).",
             src.size as f64 / 1e9,
             dir.display()
         );
         if !self.ask(host, &q) {
             return;
         }
-        self.bg(host, "クロスマッチ表をダウンロードしています...", LogTo::Env, move |job| {
+        self.bg(host, tr("クロスマッチ表をダウンロードしています...", "Downloading the crossmatch table..."), LogTo::Env, move |job| {
             let log = |l: &str| job.log(l);
             let prog = |d: u64, t: u64| job.progress(d, t);
             let stop = || job.cancelled();
             let r = zahyou_net::fetch_table(&src, &dir, &prog, &stop, &log);
             job.send(Msg::Env(Box::new(survey::survey(&dir))));
             match r {
-                Ok(_) => "クロスマッチ表を入れました。".into(),
-                Err(zahyou_net::NetError::Cancelled) => "中止しました (次に押せば続きから)。".into(),
-                Err(_) => "クロスマッチ表をダウンロードできませんでした。ログを見てください。".into(),
+                Ok(_) => tr("クロスマッチ表を入れました。", "The crossmatch table is installed.").into(),
+                Err(zahyou_net::NetError::Cancelled) => tr("中止しました (次に押せば続きから)。", "Stopped (press again to resume).").into(),
+                Err(_) => tr(
+                    "クロスマッチ表をダウンロードできませんでした。ログを見てください。",
+                    "Could not download the crossmatch table. See the log.",
+                )
+                .into(),
             }
         });
     }
 
     fn start_download(&mut self, host: Host, scales: Vec<u32>) {
         let dir = self.index_dir();
-        self.bg(host, "インデックスファイルをダウンロードしています...", LogTo::Env, move |job| {
+        self.bg(host, tr("インデックスファイルをダウンロードしています...", "Downloading the index files..."), LogTo::Env, move |job| {
             bridge::release_indexes();
             let log = |l: &str| job.log(l);
             let prog = |d: u64, t: u64| job.progress(d, t);
@@ -862,13 +965,13 @@ impl ZahyouApp {
             let ready = st.ready;
             job.send(Msg::Env(Box::new(st)));
             if !r.ok && (r.cancelled || job.cancelled()) {
-                "中止しました。".into()
+                tr("中止しました。", "Stopped.").into()
             } else if !r.ok {
-                "ダウンロードできなかったファイルがあります。ログを見てください。".into()
+                tr("ダウンロードできなかったファイルがあります。ログを見てください。", "Some files could not be downloaded. See the log.").into()
             } else if ready {
-                "インデックスファイルを入れました。".into()
+                tr("インデックスファイルを入れました。", "The index files are installed.").into()
             } else {
-                "ダウンロードは終わりましたが、まだ足りません。".into()
+                tr("ダウンロードは終わりましたが、まだ足りません。", "The download finished, but some files are still missing.").into()
             }
         });
     }
@@ -884,23 +987,28 @@ impl ZahyouApp {
         if !need.is_empty() {
             let mb = zahyou_net::scales_mb(&need) as f64;
             let head = if scales.is_empty() {
-                format!("スケールが選ばれていないので、おすすめ (画角 {}′ 以上) をそろえます。\n", survey::g(zahyou_net::RECOMMENDED_MIN_FOV))
+                trf!(
+                    "スケールが選ばれていないので、おすすめ (画角 {}′ 以上) をそろえます。\n",
+                    "No scales are selected, so the recommended set (FOV {}′ or more) will be installed.\n",
+                    survey::g(zahyou_net::RECOMMENDED_MIN_FOV)
+                )
             } else {
-                "チェックを入れたスケールをそろえます。\n".to_string()
+                tr("チェックを入れたスケールをそろえます。\n", "The scales you checked will be installed.\n").to_string()
             };
-            let q = format!(
+            let q = trf!(
                 "{head}足りないスケール {} 個 / 約 {:.1} GB を\n{} へダウンロードします。よろしいですか?\n\n(スケールは下のチェックか「必要なスケールを選ぶ」で指定できます。\n途中で中止しても、次に押せば続きから再開します)",
+                "{head}It will download {} missing scales (about {:.1} GB) to\n{}. Continue?\n\n(You can choose the scales with the checkboxes below or with \"Select needed scales\".\nIf you stop partway, pressing the button again resumes where it left off.)",
                 need.len(),
                 mb / 1024.0,
                 self.index_dir().display()
             );
             if !self.ask(host, &q) {
-                self.status = "やめました。".into();
+                self.status = tr("やめました。", "Cancelled.").into();
                 return;
             }
         }
         let dir = self.index_dir();
-        self.bg(host, "準備しています...", LogTo::Env, move |job| {
+        self.bg(host, tr("準備しています...", "Setting up..."), LogTo::Env, move |job| {
             bridge::release_indexes();
             let log = |l: &str| job.log(l);
             let prog = |d: u64, t: u64| job.progress(d, t);
@@ -909,19 +1017,19 @@ impl ZahyouApp {
             let ready = st.ready;
             job.send(Msg::Env(Box::new(st)));
             if job.cancelled() {
-                "中止しました。".into()
+                tr("中止しました。", "Stopped.").into()
             } else if ready {
-                "準備できました。オフライン解析できます。".into()
+                tr("準備できました。オフライン解析できます。", "Setup is done. Offline analysis is available.").into()
             } else {
-                "まだ足りません。ログを見てください。".into()
+                tr("まだ足りません。ログを見てください。", "Not ready yet. See the log.").into()
             }
         });
     }
 
     // ============================================================ 更新 ===
     pub fn check_update(&mut self, host: Host) {
-        self.update_msg = "確認しています...".into();
-        self.bg(host, "更新を確認しています...", LogTo::Run, move |job| {
+        self.update_msg = tr("確認しています...", "Checking...").into();
+        self.bg(host, tr("更新を確認しています...", "Checking for updates..."), LogTo::Run, move |job| {
             let exe = std::env::current_exe().unwrap_or_default();
             let stop = || job.cancelled();
             let chk = zahyou_net::check_update(&exe, APP_VER, &stop);
@@ -941,7 +1049,11 @@ impl ZahyouApp {
                 self.update_can_apply = false;
             }
             if quiet {
-                self.status = format!("{}  ［使い方］タブから更新できます。", chk.message);
+                self.status = trf!(
+                    "{}  ［使い方］タブから更新できます。",
+                    "{}  You can update from the [Help] tab.",
+                    chk.message
+                );
             }
         }
         self.update_state = Some(chk);
@@ -953,11 +1065,12 @@ impl ZahyouApp {
             _ => None,
         };
         let Some(rel) = rel else {
-            self.info(host, "先に「更新を確認」を押してください。");
+            self.info(host, tr("先に「更新を確認」を押してください。", "Press \"Check for updates\" first."));
             return;
         };
-        let q = format!(
+        let q = trf!(
             "{}（{} 版）に入れ替えます。\n\n  1. 新しい zahyou.exe をダウンロードします（{:.0} MB）\n  2. 中身を確かめます（SHA256）\n  3. zahyou を閉じて入れ替え、起動し直します\n\nいまのバージョンは zahyou.exe.old に名前を変えておき、次に起動したときに消します。\n設定と、覚えた座標はそのまま引き継がれます。",
+            "This will replace the current version with {} (version {}).\n\n  1. Download the new zahyou.exe ({:.0} MB)\n  2. Verify its contents (SHA256)\n  3. Close zahyou, replace it, and restart\n\nThe current version is renamed to zahyou.exe.old and deleted the next time zahyou starts.\nYour settings and remembered coordinates are carried over.",
             rel.tag,
             rel.updated,
             rel.size as f64 / 1e6
@@ -971,15 +1084,15 @@ impl ZahyouApp {
         self.save_settings();
         self.tab = TopTab::Run;
         self.out_tab = ResultTab::Log; // こちらからの切り替え(v6 はここで好みを「ログ」に上書きしていた)
-        self.bg(host, "更新しています...", LogTo::Run, move |job| {
+        self.bg(host, tr("更新しています...", "Updating..."), LogTo::Run, move |job| {
             let log = |l: &str| job.log(l);
             log(&"=".repeat(56));
-            log(&format!("更新: {} ({} 版)", rel.tag, rel.updated));
+            log(&trf!("更新: {} ({} 版)", "Update: {} (version {})", rel.tag, rel.updated));
             let exe = match std::env::current_exe() {
                 Ok(e) => e,
                 Err(e) => {
-                    log(&format!("動いている exe の場所が分かりません ({e})"));
-                    return "更新をやめました。".into();
+                    log(&trf!("動いている exe の場所が分かりません ({e})", "Cannot find the location of the running exe ({e})"));
+                    return tr("更新をやめました。", "Update cancelled.").into();
                 }
             };
             let prog = |d: u64, t: u64| job.progress(d, t);
@@ -988,18 +1101,18 @@ impl ZahyouApp {
                 Ok(p) => p,
                 Err(e) => {
                     log(&format!("  {e}"));
-                    return "更新をやめました。".into();
+                    return tr("更新をやめました。", "Update cancelled.").into();
                 }
             };
             let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
             match zahyou_net::apply_update(&exe, &new, Some(&args), &log) {
                 Ok(_) => {
                     job.send(Msg::QuitForUpdate);
-                    "入れ替えています...".into()
+                    tr("入れ替えています...", "Replacing...").into()
                 }
                 Err(e) => {
                     log(&format!("  {e}"));
-                    "入れ替えられませんでした。".into()
+                    tr("入れ替えられませんでした。", "Could not replace the exe.").into()
                 }
             }
         });
@@ -1024,7 +1137,11 @@ impl ZahyouApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(self.th.bg).inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 0 }))
             .show(ctx, |ui| {
-                let tabs = [(TopTab::Run, "  解析  "), (TopTab::Env, "  準備  "), (TopTab::Help, "  使い方  ")];
+                let tabs = [
+                    (TopTab::Run, tr("  解析  ", "  Analyze  ")),
+                    (TopTab::Env, tr("  準備  ", "  Setup  ")),
+                    (TopTab::Help, tr("  使い方  ", "  Help  ")),
+                ];
                 if let Some(t) = super::widgets::tab_strip(ui, self.th, self.tab, &tabs, true) {
                     self.tab = t;
                 }
@@ -1051,7 +1168,12 @@ impl ZahyouApp {
             // v6 は「準備できました」を出そうとして、直後に空の一言で上書きしていた(gui.md 7.1)
             if self.status.is_empty() {
                 let font = self.fonts.ui.as_deref().map(|f| f.split(" (").next().unwrap_or(f).to_string());
-                self.status = format!("準備できました ({:.1} 秒 / フォント: {})", ms / 1000.0, font.as_deref().unwrap_or("日本語フォントなし"));
+                self.status = trf!(
+                    "準備できました ({:.1} 秒 / フォント: {})",
+                    "Ready ({:.1} s / font: {})",
+                    ms / 1000.0,
+                    font.as_deref().unwrap_or(tr("日本語フォントなし", "no Japanese font"))
+                );
             }
         }
         if self.busy || self.quit_at.is_some() {
@@ -1067,13 +1189,32 @@ impl ZahyouApp {
             .show_separator_line(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let label = if self.s.theme == super::theme::ThemeName::Dark { "☀ 明るく" } else { "🌙 暗く" };
+                    let label = if self.s.theme == super::theme::ThemeName::Dark {
+                        zahyou_i18n::tr("☀ 明るく", "☀ Light")
+                    } else {
+                        zahyou_i18n::tr("🌙 暗く", "🌙 Dark")
+                    };
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let b = ui.add(egui::Button::new(label).min_size(egui::vec2(88.0, 0.0)));
                         if b.clicked() {
                             self.toggle_theme();
                         }
                         self.placed.push(Placed { name: "配色ボタン".into(), rect: b.rect, frame: self.window_rect });
+                        ui.add_space(6.0);
+                        // 言語のプルダウン(配色ボタンの左隣。名前はどちらの言語の画面でも「日本語」「English」)
+                        let mut lang = self.s.lang;
+                        let c = egui::ComboBox::from_id_salt("lang")
+                            .selected_text(lang.label())
+                            .width(84.0)
+                            .show_ui(ui, |ui| {
+                                for l in [zahyou_i18n::Lang::Ja, zahyou_i18n::Lang::En] {
+                                    ui.selectable_value(&mut lang, l, l.label());
+                                }
+                            });
+                        if lang != self.s.lang {
+                            self.set_lang(lang);
+                        }
+                        self.placed.push(Placed { name: "言語のプルダウン".into(), rect: c.response.rect, frame: self.window_rect });
                         ui.add_space(10.0);
                         let (value, since) = match self.progress {
                             Progress::Idle => (Some(0.0), None),

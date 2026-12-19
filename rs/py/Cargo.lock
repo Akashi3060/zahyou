@@ -511,29 +511,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
+name = "zahyou-i18n"
+version = "13.0.0"
+
+[[package]]
 name = "zahyou-image"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "flate2",
  "image",
  "rayon",
  "tiff",
+ "zahyou-i18n",
  "zahyou-wcs",
 ]
 
 [[package]]
 name = "zahyou-index"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bytemuck",
  "memmap2",
  "rayon",
+ "zahyou-i18n",
  "zahyou-wcs",
 ]
 
 [[package]]
 name = "zahyou-native"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "pyo3",
  "zahyou-index",
@@ -543,10 +549,11 @@ dependencies = [
 
 [[package]]
 name = "zahyou-solver"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "rayon",
  "serde_json",
+ "zahyou-i18n",
  "zahyou-image",
  "zahyou-index",
  "zahyou-wcs",
@@ -554,7 +561,10 @@ dependencies = [
 
 [[package]]
 name = "zahyou-wcs"
-version = "12.0.0"
+version = "13.0.0"
+dependencies = [
+ "zahyou-i18n",
+]
 
 [[package]]
 name = "zerocopy"

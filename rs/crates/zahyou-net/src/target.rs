@@ -18,6 +18,7 @@ use crate::http;
 use crate::pyfmt::py_quote;
 use crate::star_names::{self, NamedStar};
 use std::path::Path;
+use zahyou_i18n::{tr, trf};
 use std::time::Duration;
 
 /// Sesame のミラー(astropy の `sesame_url` と同じ 2 つ。前から順に試す)。
@@ -122,7 +123,7 @@ pub fn sesame_lookup(name: &str, bases: &[&str]) -> Result<(f64, f64), String> {
             Err(e) => errors.push(format!("{url}: {}", http::describe(&e))),
         }
     }
-    Err(format!("Sesame に届きませんでした: {}", errors.join(" / ")))
+    Err(trf!("Sesame に届きませんでした: {}", "Could not reach Sesame: {}", errors.join(" / ")))
 }
 
 /// ICRS → FK5(J2000)。astroquery の query_region は既定で中心を FK5 に直して送るので、それに合わせる。
@@ -202,7 +203,7 @@ pub fn parse_vizier_tsv(text: &str) -> Result<Vec<GaiaRow>, String> {
     let col = |name: &str| cols.iter().position(|c| *c == name);
     let (ira, idec, ig) = (col("RA_ICRS"), col("DE_ICRS"), col("Gmag"));
     let (Some(ira), Some(idec)) = (ira, idec) else {
-        return Err("VizieR の表に RA_ICRS / DE_ICRS がありません".into());
+        return Err(tr("VizieR の表に RA_ICRS / DE_ICRS がありません", "The VizieR table has no RA_ICRS / DE_ICRS").into());
     };
     let Some(dash) = lines[hi..].iter().position(|l| !l.is_empty() && l.chars().all(|c| c == '-' || c == '\t')) else {
         return Ok(Vec::new());
@@ -215,7 +216,7 @@ pub fn parse_vizier_tsv(text: &str) -> Result<Vec<GaiaRow>, String> {
         let f: Vec<&str> = l.split('\t').map(|c| c.trim()).collect();
         let num = |i: usize| f.get(i).and_then(|s| s.parse::<f64>().ok());
         let (Some(ra), Some(dec)) = (num(ira), num(idec)) else {
-            return Err(format!("VizieR の行を読めません: {l}"));
+            return Err(trf!("VizieR の行を読めません: {l}", "Cannot read a VizieR row: {l}"));
         };
         rows.push(GaiaRow { ra, dec, gmag: ig.and_then(num) });
     }
@@ -246,7 +247,7 @@ pub fn gaia_nearest(ra: f64, dec: f64, url: &str) -> Result<Option<(GaiaRow, usi
     let text = http::read_text(&mut resp, 8 << 20)?;
     // VizieR の TSV は必ず「#」の注記で始まる。そうでない応答(止まっているときの案内の HTML など)は失敗とする
     if !text.trim_start().starts_with('#') {
-        return Err("VizieR の応答ではありません".into());
+        return Err(tr("VizieR の応答ではありません", "Not a VizieR response").into());
     }
     let rows = parse_vizier_tsv(&text)?;
     let n = rows.len();
@@ -268,7 +269,11 @@ pub fn gaia_nearest_any(ra: f64, dec: f64, urls: &[&str], log: &dyn Fn(&str)) ->
         match gaia_nearest(ra, dec, url) {
             Ok(r) => {
                 if !errors.is_empty() {
-                    log(&format!("  - VizieR の予備のミラー {url} を使いました ({})", errors.join(" / ")));
+                    log(&trf!(
+                        "  - VizieR の予備のミラー {url} を使いました ({})",
+                        "  - Used the backup VizieR mirror {url} ({})",
+                        errors.join(" / ")
+                    ));
                 }
                 return Ok(r);
             }
@@ -276,7 +281,7 @@ pub fn gaia_nearest_any(ra: f64, dec: f64, urls: &[&str], log: &dyn Fn(&str)) ->
         }
     }
     if errors.is_empty() {
-        return Err("VizieR のミラーがありません".into());
+        return Err(tr("VizieR のミラーがありません", "No VizieR mirror is available").into());
     }
     Err(errors.join(" / "))
 }
@@ -314,7 +319,7 @@ fn open_local(local: Option<&Path>, log: &dyn Fn(&str)) -> Option<LocalCatalog> 
     match LocalCatalog::open(p) {
         Ok(c) => Some(c),
         Err(e) => {
-            log(&format!("  - ローカルのクロスマッチ表は使えません ({e})"));
+            log(&trf!("  - ローカルのクロスマッチ表は使えません ({e})", "  - The local crossmatch table cannot be used ({e})"));
             None
         }
     }
@@ -334,7 +339,7 @@ pub fn resolve_target_with(
     let from_cache = |hit: CachedTarget| Resolved {
         ra: hit.ra,
         dec: hit.dec,
-        note: "以前調べた座標".into(),
+        note: tr("以前調べた座標", "Previously looked-up coordinates").into(),
         sesame: None,
         gaia: None,
         from_cache: true,
@@ -344,7 +349,12 @@ pub fn resolve_target_with(
     let named = star_names::find(name);
     let query = match &named {
         Some(st) => {
-            log(&format!("\n'{name}' は IAU の星の固有名 {} です。{} で検索します。", st.describe(), st.query()));
+            log(&trf!(
+                "\n'{name}' は IAU の星の固有名 {} です。{} で検索します。",
+                "\n'{name}' is an IAU proper name of the star {}. Searching for {}.",
+                st.describe(),
+                st.query()
+            ));
             st.query()
         }
         None => name.to_string(),
@@ -355,16 +365,31 @@ pub fn resolve_target_with(
             Ok(Some(s)) => {
                 let what = match s.source {
                     gaia_local::PosSource::GaiaDr4 => "Gaia DR4".to_string(),
-                    gaia_local::PosSource::GaiaDr3 => "DR4 に無い星。Gaia DR3 の位置".to_string(),
-                    other => format!("Gaia と対応付けられなかった星。{} の位置", other.label()),
+                    gaia_local::PosSource::GaiaDr3 => {
+                        tr("DR4 に無い星。Gaia DR3 の位置", "Star not in DR4. Gaia DR3 position").to_string()
+                    }
+                    other => trf!(
+                        "Gaia と対応付けられなかった星。{} の位置",
+                        "Star not matched to Gaia. {} position",
+                        other.label()
+                    ),
                 };
                 let mag = s.mag.map_or(String::new(), |m| format!(", {}={m:.2}", s.source.mag_label()));
-                log(&format!("\n'{query}' をローカルのクロスマッチ表で検索しました。"));
-                log(&format!("  - {cn}: RA={:.6}° Dec={:.6}° ({what}{mag}, 元期 J{:.1})", s.ra, s.dec, c.epoch));
+                log(&trf!(
+                    "\n'{query}' をローカルのクロスマッチ表で検索しました。",
+                    "\nSearched for '{query}' in the local crossmatch table."
+                ));
+                log(&trf!(
+                    "  - {cn}: RA={:.6}° Dec={:.6}° ({what}{mag}, 元期 J{:.1})",
+                    "  - {cn}: RA={:.6}° Dec={:.6}° ({what}{mag}, epoch J{:.1})",
+                    s.ra,
+                    s.dec,
+                    c.epoch
+                ));
                 return Ok(Resolved {
                     ra: s.ra,
                     dec: s.dec,
-                    note: format!("ローカルのクロスマッチ表 ({what}{mag})"),
+                    note: trf!("ローカルのクロスマッチ表 ({what}{mag})", "Local crossmatch table ({what}{mag})"),
                     sesame: None,
                     gaia: s.source.is_gaia().then_some((s.mag, 1)),
                     from_cache: false,
@@ -373,24 +398,36 @@ pub fn resolve_target_with(
             }
             Ok(None) => {
                 if c.no_position(cn).unwrap_or(false) {
-                    log(&format!("  - {cn} は星表に番号だけがあり、位置のデータがありません (削除された番号や空のレコード)"));
+                    log(&trf!(
+                        "  - {cn} は星表に番号だけがあり、位置のデータがありません (削除された番号や空のレコード)",
+                        "  - {cn} has only a number in the catalog and no position data (a deleted number or an empty record)"
+                    ));
                 } else {
-                    log(&format!("  - {cn} はローカルのクロスマッチ表にありません (その番号の星は星表にありません)"));
+                    log(&trf!(
+                        "  - {cn} はローカルのクロスマッチ表にありません (その番号の星は星表にありません)",
+                        "  - {cn} is not in the local crossmatch table (the catalog has no star with that number)"
+                    ));
                 }
             }
-            Err(e) => log(&format!("  - ローカルのクロスマッチ表を読めません ({e})")),
+            Err(e) => log(&trf!("  - ローカルのクロスマッチ表を読めません ({e})", "  - Cannot read the local crossmatch table ({e})")),
         }
     }
     if !online {
         return match cached() {
             Some(hit) => {
-                log(&format!("  (オフライン) 以前調べた座標を再利用します: {name}"));
+                log(&trf!(
+                    "  (オフライン) 以前調べた座標を再利用します: {name}",
+                    "  (Offline) Reusing the previously looked-up coordinates: {name}"
+                ));
                 Ok(from_cache(hit))
             }
             None => match &named {
                 Some(st) => Ok(from_star_list(st, cat.as_mut(), log)),
                 None => {
-                    let msg = format!("オフラインでは '{name}' を座標に変換できません。赤経赤緯を直接入力してください。");
+                    let msg = trf!(
+                        "オフラインでは '{name}' を座標に変換できません。赤経赤緯を直接入力してください。",
+                        "Cannot convert '{name}' to coordinates while offline. Enter RA and Dec directly."
+                    );
                     log(&format!("  ❌ {msg}"));
                     Err(msg)
                 }
@@ -398,29 +435,29 @@ pub fn resolve_target_with(
         };
     }
 
-    log(&format!("\n'{query}' の座標を調べています..."));
+    log(&trf!("\n'{query}' の座標を調べています...", "\nLooking up the coordinates of '{query}'..."));
     let (sra, sdec) = match sesame_lookup(&query, sesame) {
         Ok(c) => c,
         Err(e) => {
-            log(&format!("  ❌ 名前を解決できませんでした: {e}"));
+            log(&trf!("  ❌ 名前を解決できませんでした: {e}", "  ❌ Could not resolve the name: {e}"));
             return match cached() {
                 Some(hit) => {
-                    log("  → 以前調べた座標を使います。");
+                    log(tr("  → 以前調べた座標を使います。", "  → Using the previously looked-up coordinates."));
                     Ok(from_cache(hit))
                 }
                 None => match &named {
                     Some(st) => Ok(from_star_list(st, cat.as_mut(), log)),
-                    None => Err(format!("名前を解決できませんでした: {e}")),
+                    None => Err(trf!("名前を解決できませんでした: {e}", "Could not resolve the name: {e}")),
                 },
             };
         }
     };
-    log(&format!("  - 名前解決 (SIMBAD/Sesame): {}", hmsdms(sra, sdec)));
+    log(&trf!("  - 名前解決 (SIMBAD/Sesame): {}", "  - Name resolved (SIMBAD/Sesame): {}", hmsdms(sra, sdec)));
 
     let mut out = Resolved {
         ra: sra,
         dec: sdec,
-        note: "SIMBAD/Sesame の座標".into(),
+        note: tr("SIMBAD/Sesame の座標", "SIMBAD/Sesame coordinates").into(),
         sesame: Some((sra, sdec)),
         gaia: None,
         from_cache: false,
@@ -431,19 +468,36 @@ pub fn resolve_target_with(
         match c.nearest(sra, sdec, GAIA_RADIUS_ARCSEC) {
             Ok(Some((s, n))) if s.source.is_gaia() => {
                 let extra = match s.mag {
-                    Some(g) => format!(" (G={g:.2}, 候補 {n} 個中で最も近い星)"),
-                    None => format!(" (候補 {n} 個中で最も近い星)"),
+                    Some(g) => trf!(
+                        " (G={g:.2}, 候補 {n} 個中で最も近い星)",
+                        " (G={g:.2}, nearest of {n} candidates)"
+                    ),
+                    None => trf!(" (候補 {n} 個中で最も近い星)", " (nearest of {n} candidates)"),
                 };
                 let what = s.source.label();
-                log(&format!("  - {what} で精密化 (ローカルのクロスマッチ表): RA={:.6}° Dec={:.6}°{extra}", s.ra, s.dec));
+                log(&trf!(
+                    "  - {what} で精密化 (ローカルのクロスマッチ表): RA={:.6}° Dec={:.6}°{extra}",
+                    "  - Refined with {what} (local crossmatch table): RA={:.6}° Dec={:.6}°{extra}",
+                    s.ra,
+                    s.dec
+                ));
                 out.ra = s.ra;
                 out.dec = s.dec;
                 out.gaia = Some((s.mag, n));
-                out.note = format!("{what} で精密化 (ローカルのクロスマッチ表){extra}");
+                out.note = trf!(
+                    "{what} で精密化 (ローカルのクロスマッチ表){extra}",
+                    "Refined with {what} (local crossmatch table){extra}"
+                );
                 out.local = Some(s);
             }
-            Ok(_) => log("  - ローカルのクロスマッチ表の 5″ 以内に G 16 等までの Gaia の星はありません。VizieR の Gaia DR3 を見ます。"),
-            Err(e) => log(&format!("  - ローカルのクロスマッチ表を読めません ({e})。VizieR の Gaia DR3 を見ます。")),
+            Ok(_) => log(tr(
+                "  - ローカルのクロスマッチ表の 5″ 以内に G 16 等までの Gaia の星はありません。VizieR の Gaia DR3 を見ます。",
+                "  - No Gaia star up to G 16 within 5″ in the local crossmatch table. Checking Gaia DR3 on VizieR.",
+            )),
+            Err(e) => log(&trf!(
+                "  - ローカルのクロスマッチ表を読めません ({e})。VizieR の Gaia DR3 を見ます。",
+                "  - Cannot read the local crossmatch table ({e}). Checking Gaia DR3 on VizieR."
+            )),
         }
     }
     let dr3 = if out.local.is_some() { Ok(None) } else { gaia_nearest_any(sra, sdec, vizier, log) };
@@ -453,19 +507,27 @@ pub fn resolve_target_with(
             out.dec = row.dec;
             out.gaia = Some((row.gmag, n));
             let extra = match row.gmag {
-                Some(g) => format!(" (G={g:.2}, 候補 {n} 個中で最も近い星)"),
+                Some(g) => trf!(" (G={g:.2}, 候補 {n} 個中で最も近い星)", " (G={g:.2}, nearest of {n} candidates)"),
                 None => String::new(),
             };
-            log(&format!("  - Gaia DR3 で精密化: RA={:.6}° Dec={:.6}°{extra}", row.ra, row.dec));
-            out.note = format!("Gaia DR3 で精密化{extra}");
+            log(&trf!(
+                "  - Gaia DR3 で精密化: RA={:.6}° Dec={:.6}°{extra}",
+                "  - Refined with Gaia DR3: RA={:.6}° Dec={:.6}°{extra}",
+                row.ra,
+                row.dec
+            ));
+            out.note = trf!("Gaia DR3 で精密化{extra}", "Refined with Gaia DR3{extra}");
         }
         Ok(None) => {}
         Err(e) => {
-            log(&format!("  - Gaia DR3 の照合はできませんでした ({e})。SIMBAD の座標を使います。"));
+            log(&trf!(
+                "  - Gaia DR3 の照合はできませんでした ({e})。SIMBAD の座標を使います。",
+                "  - Could not match against Gaia DR3 ({e}). Using the SIMBAD coordinates."
+            ));
         }
     }
     if let Err(e) = cache::remember_target_at(cache_file, name, out.ra, out.dec) {
-        log(&format!("  - 座標を覚えられませんでした ({e})"));
+        log(&trf!("  - 座標を覚えられませんでした ({e})", "  - Could not save the coordinates ({e})"));
     }
     Ok(out)
 }
@@ -473,11 +535,15 @@ pub fn resolve_target_with(
 /// 固有名の一覧の座標(J2000)を使う。ローカルのクロスマッチ表があれば、その 5″ 以内の Gaia の星で精密化する。覚えない
 /// (一覧はいつでも引けるため)。
 fn from_star_list(st: &NamedStar, cat: Option<&mut LocalCatalog>, log: &dyn Fn(&str)) -> Resolved {
-    log(&format!("  → IAU の星の固有名の一覧の座標を使います: {} (J2000)", hmsdms(st.ra, st.dec)));
+    log(&trf!(
+        "  → IAU の星の固有名の一覧の座標を使います: {} (J2000)",
+        "  → Using the coordinates from the IAU list of star proper names: {} (J2000)",
+        hmsdms(st.ra, st.dec)
+    ));
     let mut out = Resolved {
         ra: st.ra,
         dec: st.dec,
-        note: "IAU の星の固有名の一覧の座標 (J2000)".into(),
+        note: tr("IAU の星の固有名の一覧の座標 (J2000)", "Coordinates from the IAU list of star proper names (J2000)").into(),
         sesame: None,
         gaia: None,
         from_cache: false,
@@ -488,11 +554,19 @@ fn from_star_list(st: &NamedStar, cat: Option<&mut LocalCatalog>, log: &dyn Fn(&
         && s.source.is_gaia()
     {
         let what = s.source.label();
-        log(&format!("  - {what} で精密化 (ローカルのクロスマッチ表): RA={:.6}° Dec={:.6}°", s.ra, s.dec));
+        log(&trf!(
+            "  - {what} で精密化 (ローカルのクロスマッチ表): RA={:.6}° Dec={:.6}°",
+            "  - Refined with {what} (local crossmatch table): RA={:.6}° Dec={:.6}°",
+            s.ra,
+            s.dec
+        ));
         out.ra = s.ra;
         out.dec = s.dec;
         out.gaia = Some((s.mag, n));
-        out.note = format!("IAU の星の固有名の一覧の座標を {what} で精密化 (ローカルのクロスマッチ表)");
+        out.note = trf!(
+            "IAU の星の固有名の一覧の座標を {what} で精密化 (ローカルのクロスマッチ表)",
+            "IAU proper-name list coordinates refined with {what} (local crossmatch table)"
+        );
         out.local = Some(s);
     }
     out

@@ -27,11 +27,13 @@ pub struct FontReport {
 
 impl FontReport {
     pub fn summary(&self) -> String {
-        format!(
+        let none = zahyou_i18n::tr("なし", "none");
+        zahyou_i18n::trf!(
             "画面 {} / 太字 {} / 等幅 {}",
-            self.ui.as_deref().unwrap_or("なし"),
-            self.bold.as_deref().unwrap_or("なし"),
-            self.mono.as_deref().unwrap_or("なし")
+            "UI {} / Bold {} / Mono {}",
+            self.ui.as_deref().unwrap_or(none),
+            self.bold.as_deref().unwrap_or(none),
+            self.mono.as_deref().unwrap_or(none)
         )
     }
 }

@@ -63,7 +63,10 @@ pub fn radius_problem(s: &str) -> Option<String> {
     if r.is_empty() || num_positive(r).is_some() {
         return None;
     }
-    Some(format!("探索半径の「{r}」は使えません。\n0 より大きい数 (度) を入れてください。空欄なら 5° で探します。"))
+    Some(zahyou_i18n::trf!(
+        "探索半径の「{r}」は使えません。\n0 より大きい数 (度) を入れてください。空欄なら 5° で探します。",
+        "The search radius \"{r}\" cannot be used.\nEnter a number greater than 0 (degrees). If left blank, 5° is used."
+    ))
 }
 
 /// 画面の入力から解析の条件を作る(Python の _params)。API キーは［解析］タブの欄の値をそのまま渡す
@@ -100,7 +103,7 @@ pub fn params(s: &Settings) -> pipeline::RunParams {
 /// 「解析を実行」の前の API キーの検査: 「オンラインのみ」で欄が空なら知らせの文(始めない)。
 /// 「自動」は空でも始める(問い合わせを飛ばしてオフラインで解く)、「オフラインのみ」はキーを使わない。
 pub fn api_key_problem(s: &Settings) -> Option<&'static str> {
-    (s.solve == Solve::Online && s.api_key.usable().is_none()).then_some(super::app::ONLINE_NEEDS_KEY)
+    (s.solve == Solve::Online && s.api_key.usable().is_none()).then_some(super::app::online_needs_key())
 }
 
 /// 解析を 1 回通す(ワーカーから呼ぶ)。図は画面に描く形まで直しておく(縮小の段階づくりも済ませる)。
@@ -122,11 +125,15 @@ pub fn run(p: &pipeline::RunParams, debug_wcs: Option<&Path>, cancel: &AtomicBoo
                 let env = pipeline::RunEnv { offline_solver: Some(&solver), online: Some(false), ..Default::default() };
                 let mut p2 = p.clone();
                 p2.solve_mode = pipeline::SolveMode::Offline;
-                log(&format!("(--debug-wcs: オフライン解析の代わりに {} の WCS を使います)", path.display()));
+                log(&zahyou_i18n::trf!(
+                    "(--debug-wcs: オフライン解析の代わりに {} の WCS を使います)",
+                    "(--debug-wcs: using the WCS in {} instead of offline analysis)",
+                    path.display()
+                ));
                 pipeline::run_with(&p2, &env, cancel, log)
             }
             Err(e) => {
-                log(&format!("❌ --debug-wcs の WCS を読めません: {e}"));
+                log(&zahyou_i18n::trf!("❌ --debug-wcs の WCS を読めません: {e}", "❌ Cannot read the WCS given to --debug-wcs: {e}"));
                 pipeline::RunResult::default()
             }
         },

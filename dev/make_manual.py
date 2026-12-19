@@ -1,9 +1,9 @@
 """
 天体画像解析プログラム「zahyou」導入・運用マニュアル v4 を PDF で作る。
-(v4 = zahyou v12(Cargo のバージョン 12.0.0、画面のバージョン名「v12」)。デスクトップ版は Rust の exe、オフライン解析は zahyou の中のエンジン。
+(v4 = zahyou v13(Cargo のバージョン 13.0.0、画面のバージョン名「v13」)。デスクトップ版は Rust の exe、オフライン解析は zahyou の中のエンジン。
  v4 は zahyou v7(正式版 7.0.0)のときに作ったバージョンで、2026-10-16 の決定(API キーの欄・DirectX 12 を既定)を入れ、
- 2026-10-18 に β版の本文から正式版の本文に書き直した。2026-10-24 に v8 向けに、2026-11-17 に v9 向けに、2026-11-28 に v10 向けと v11 向けに、2026-12-15 に v12 向けに中身を直した(マニュアルのバージョンは v4 のまま)。
- 解析の時間・メモリの数字は v7 の開発中の exe(2026-10-16)で測ったもの。exe の大きさと起動の時間は v12 の exe で 2026-12-15 に測った)
+ 2026-10-18 に β版の本文から正式版の本文に書き直した。2026-10-24 に v8 向けに、2026-11-17 に v9 向けに、2026-11-28 に v10 向けと v11 向けに、2026-12-15 に v12 向けに、2026-12-19 に v13 向けに中身を直した(マニュアルのバージョンは v4 のまま)。
+ 解析の時間・メモリの数字は v7 の開発中の exe(2026-10-16)で測ったもの。exe の大きさと起動の時間は v13 の exe で 2026-12-19 に測った)
 
   python make_manual.py [出力先.pdf]
 
@@ -199,22 +199,22 @@ def build(out_path):
                   "インターネットが無い山の中でも動きます。",
                   ms.ParagraphStyle("clead2", parent=st.body, fontSize=10,
                                     leading=17, alignment=1, textColor=MUTED)))
-    add(Spacer(1, 20 * mm))
-    # exe の大きさと起動の時間は v12 の exe で測り直し、README の「起動と大きさ」・3.2 の起動の文と同じ値にそろえる(docs/release-v7.md 2 節)
+    add(Spacer(1, 12 * mm))
+    # exe の大きさと起動の時間は v13 の exe で測り直し、README の「起動と大きさ」・3.2 の起動の文と同じ値にそろえる(docs/release-v7.md 2 節)
     ext(table([
-        ["v4（zahyou v12）で変わったこと", ""],
+        ["v4（zahyou v13）で変わったこと", ""],
         ["オフライン解析", "zahyou の中のエンジンで解きます。"
          "<b>WSL も astrometry.net も要りません</b>（要るのはインデックスファイルだけ）。"
          "v8 では、一致する星の少ない誤った解を出しにくくしました"],
         ["解析の速さ", "オフラインで 1 枚 0.1 〜 0.4 秒"
          "（0.5 〜 4 メガ画素の実写を v7 の開発中の exe で測った値。v8 以降はこれより速くなりました。"
          "v6 の WSL 版は約 4 秒）"],
-        ["exe", "約 13 MB・ウィンドウが出るまで 1 秒ほど（v6 は 102 MB・約 4 秒）"],
+        ["exe", "約 14 MB・ウィンドウが出るまで 1 秒ほど（v6 は 102 MB・約 4 秒）"],
         ["対応する画角", "4′ 〜 2000′（焦点距離およそ 4800 mm まで。v6 と同じ）"],
-        ["バージョン", "v12。クロスマッチ表（任意、2.4）を入れると、HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号を"
-         "ネットにつながずに検索できます。IAU の星の固有名（Vega など）でも目標を指定できます"
-         "（v11 ではダーク補正をしていない画像でも解けることが増え、v10 では白地に黒い星の画像かどうかの判定を直しました）。"
-         "v6〜v11 の［使い方］タブの「更新を確認」→「更新する」で入れ替わります（9.1）"],
+        ["バージョン", "v13。画面とログを英語に切り替えられるようになりました（下のバーのプルダウン、2.5。英語版のマニュアルも付けました）。"
+         "v12 からは、クロスマッチ表（任意、2.4）を入れると HIP・TYC・UCAC4・SAO・XZ・ZC の星表番号を"
+         "ネットにつながずに検索でき、IAU の星の固有名（Vega など）でも目標を指定できます。"
+         "v6〜v12 の［使い方］タブの「更新を確認」→「更新する」で入れ替わります（9.1）"],
     ], st, widths=[42 * mm, CONTENT_W - 42 * mm]))
     add(Spacer(1, 16 * mm))
     add(Paragraph(f"{VERSION}　{DATE}", ms.ParagraphStyle(
@@ -293,7 +293,7 @@ def build(out_path):
     ext(h1("デスクトップ版（exe）を使う — こちらがおすすめ", st, "2"))
     add(Paragraph("<b>zahyou.exe をダウンロードして、ダブルクリックするだけです。</b>"
                   "Python も VS Code もインストールも要りません。"
-                  "ファイルは 1 個（約 13 MB）だけです。", st.body))
+                  "ファイルは 1 個（約 14 MB）だけです。", st.body))
 
     ext(h2("ダウンロードして起動する", st, "2.1"))
     ext(steps([
@@ -566,6 +566,9 @@ def build(out_path):
                   "観測中に目が眩みません。もう一度押すと戻ります。", st.body))
     add(Paragraph("この配色は次に開いたときも残ります。"
                   "現地に着いてから押し直す必要はありません。", st.small))
+    add(Paragraph("そのすぐ左のプルダウンでは、<b>画面の言語</b>（日本語 / English）を切り替えられます（v13 から）。"
+                  "その場で画面の文字とログが変わり、次に開いたときも同じ言語です。解析の結果は言語によって変わりません。",
+                  st.small))
     ext(fig("app-dark.png", 150,
             "図 15　暗い配色にしたところ。図の中まで黒基調になります。", st))
 
@@ -607,7 +610,7 @@ def build(out_path):
         ["OS", "Windows 11（<b>x64</b>）。Windows 10 では確かめていません"],
         ["メモリ", "8 GB 以上（推奨 16 GB）。zahyou だけが使う分は 24 メガ画素の画像の表示中で"
          " 0.5 GB ほどなので、8 GB でも足りる見込みです（実測は 3.1）"],
-        ["ディスク", "zahyou.exe 約 13 MB ＋ インデックスファイル"
+        ["ディスク", "zahyou.exe 約 14 MB ＋ インデックスファイル"
          "（基本セット 1.2 GB、4′ まで入れるなら 9.1 GB。3.3）"],
         ["画面の描画", "<b>DirectX 12</b>（既定）。主の画面をつないでいる GPU で描きます"
          "（ノート PC ではふつう内蔵 GPU）。開けなければ OpenGL、それでも開けなければ"
@@ -618,7 +621,7 @@ def build(out_path):
     ext(callout("確かめた PC は 2 台です", [
         "<b>ノート PC（Core i7-1360P・RAM 16 GB・SSD 1 TB）</b>で、v7 が軽快に動くことを確かめました。",
         "このマニュアルの数字は、すべて <b>Core Ultra 7 265K（20 スレッド）・Windows 11</b> の"
-        "デスクトップ PC で測ったものです（v8〜v12 もこの PC で確かめました。解析の時間とメモリは、断りの無いものは v7 の開発中の exe（2026-10-16。解析の中身は v7 と同じ）で測りました。GPU は NVIDIA GeForce RTX 3060 と内蔵の Intel Graphics の"
+        "デスクトップ PC で測ったものです（v8〜v13 もこの PC で確かめました。解析の時間とメモリは、断りの無いものは v7 の開発中の exe（2026-10-16。解析の中身は v7 と同じ）で測りました。GPU は NVIDIA GeForce RTX 3060 と内蔵の Intel Graphics の"
         "両方で描いて確かめました）。描画方式の切り替え（DirectX 12 → OpenGL → ソフトウェア描画）は、"
         "わざと開けなくして確かめてあります。",
         "<b>RAM 8 GB の PC では、まだ確かめていません。</b>"
@@ -666,7 +669,7 @@ def build(out_path):
     add(Paragraph("画像の読み込みから図までの時間です。焦点距離も手がかりも入れず、"
                   "インデックスファイルは 4′〜2000′ の全部（253 ファイル）を置いた状態で測りました。"
                   "Python の図の時間は、図を作るまで（画面に描く・PNG にするのは含みません）。"
-                  "exe の列は v7 の開発中の exe（2026-10-16。解析の中身は v7 と同じ）で測った値で、v8〜v12 の exe では測り直していません。",
+                  "exe の列は v7 の開発中の exe（2026-10-16。解析の中身は v7 と同じ）で測った値で、v8〜v13 の exe では測り直していません。",
                   st.small))
     ext(table([
         ["画像", "exe（v7）", "Python"],
@@ -684,11 +687,10 @@ def build(out_path):
                   "解くのが難しい場面の照合で 1.5 〜 1.6 倍。測り方は docs/rust-port.md の 13.4 節で、"
                   "上の表とは指標が違います）。"
                   "v11 では、解く前に中央値フィルターをかけて星を検出し直す分が加わります（2 メガ画素で約 0.03 秒、24 メガ画素で約 0.3 秒）。", st.body))
-    # 起動の時間は v12 の exe で 2026-12-15 に測った値(--first-frame を 3 回ずつ)。README の「起動と大きさ」と同じ値にそろえてある
-    add(Paragraph("起動は、最初の描画まで <b>0.41 〜 0.42 秒</b>（DirectX 12、3 回）・"
-                  "0.69 〜 0.74 秒（OpenGL、3 回。どちらも v12 の exe）でした（v6 はウィンドウが出るまで約 4 秒）。"
-                  "PC の状態で日によって変わります（同じ日に v11 の exe で測っても同じくらいで、"
-                  "v11 のときの記録の 0.32 〜 0.35 秒・0.20 〜 0.23 秒より遅くなっていました）。"
+    # 起動の時間は v13 の exe で 2026-12-19 に測った値(--first-frame を 3 回ずつ)。README の「起動と大きさ」と同じ値にそろえてある
+    add(Paragraph("起動は、最初の描画まで <b>0.38 〜 0.42 秒</b>（DirectX 12、3 回）・"
+                  "0.26 〜 0.33 秒（OpenGL、3 回。どちらも v13 の exe）でした（v6 はウィンドウが出るまで約 4 秒）。"
+                  "PC の状態で日によって変わります（v12 のときの記録は 0.41 〜 0.42 秒・0.69 〜 0.74 秒でした）。"
                   "解析の時間はβ版で測り直しても差がありませんでした。"
                   "解けない画像は、解析の制限時間（既定 300 秒）まで探して終わります"
                   "（過ぎるのは 0.006 秒以内でした）。"
@@ -697,7 +699,7 @@ def build(out_path):
 
     add(KeepTogether(h2("ディスクの内訳", st, "3.3") + table([
         ["何に使うか", "大きさ", "いつ要るか"],
-        ["zahyou.exe", "約 13 MB", "いつも"],
+        ["zahyou.exe", "約 14 MB", "いつも"],
         ["設定と記憶", "数 KB", "いつも"],
         ["インデックスファイル 基本セット（11′〜2000′）", "1.2 GB", "オフライン解析のとき"],
         ["＋ 4′ まで（5204 / 5203 / 5202）", "計 9.1 GB", "長焦点・切り出しのとき"],
@@ -763,11 +765,11 @@ def build(out_path):
 
     ext(h2("ノートブックと必要なライブラリ", st, "4.3"))
     ext(steps([
-        "<b>zahyou_v12.ipynb</b> と <b>zahyou_engine.py</b> の 2 つ"
+        "<b>zahyou_v13.ipynb</b> と <b>zahyou_engine.py</b> の 2 つ"
         "（GitHub の Releases か配布ページにあります。付録 B）を、"
         "分かりやすい場所（デスクトップに作った zahyou フォルダーなど）に"
         "<b>そろえて</b>置きます。片方だけでは動きません。",
-        "<b>zahyou_v12.ipynb</b> を右クリック →「プログラムから開く」→ VS Code を選びます。",
+        "<b>zahyou_v13.ipynb</b> を右クリック →「プログラムから開く」→ VS Code を選びます。",
         "画面右上の「カーネルの選択」を押し、<b>Python 環境</b> →"
         "先ほど入れた Python を選びます。",
         "いちばん上の <b>セル A</b> の中の <b>!pip install</b> で始まる行の "
@@ -781,10 +783,10 @@ def build(out_path):
         "  ↓ 先頭の # を消す",
         "!pip install astroquery astropy matplotlib Pillow reproject ipywidgets scipy",
         "!pip install zahyou-native --no-index --find-links \\",
-        "    https://github.com/Akashi3060/zahyou/releases/expanded_assets/v12",
+        "    https://github.com/Akashi3060/zahyou/releases/expanded_assets/v13",
     ], st, jp=True))
     add(Paragraph("2 行目は、オフライン解析を exe と同じ Rust の解き方で速くする部品（zahyou-native）を、"
-                  "GitHub の Releases の v12 に添えた wheel から入れます（Windows・Mac・Linux）。"
+                  "GitHub の Releases の v13 に添えた wheel から入れます（Windows・Mac・Linux）。"
                   "入れなくても動きますが、星の並びによっては時間内に解けないことがあります。"
                   "セル A の中では 1 行で書いてあります。", st.body))
 
@@ -825,7 +827,7 @@ def build(out_path):
                   "同じフォルダーをそのまま使えます。", st.small))
 
     ext(h2("動作確認", st, "4.5"))
-    add(Paragraph("VS Code で zahyou_v12.ipynb を開き、セル A → セル B → セル C の順に"
+    add(Paragraph("VS Code で zahyou_v13.ipynb を開き、セル A → セル B → セル C の順に"
                   "実行します。手元のテスト画像で結果の図が 2 枚出れば導入完了です。",
                   st.body))
     add(Paragraph("オフライン解析だけを試したいときは、セル C の "
@@ -1154,36 +1156,36 @@ def build(out_path):
     add(Paragraph("設定（目標・焦点距離・配色・API キー）も、覚えた座標や画素スケールも"
                   "そのまま引き継がれます。<b>インデックスファイルもそのままで構いません</b>。"
                   "v6 で方法を「オフライン (WSL) のみ」にしていたら、"
-                  "v12 でも「オフラインのみ」として読みます"
+                  "v13 でも「オフラインのみ」として読みます"
                   "（設定ファイルには v6 と同じ書き方で書くので、v6 に戻しても方法は変わりません）。"
                   "v6 で WSL に入れた astrometry.net はもう使いません（消し方は 9.2）。",
                   st.body))
     # v6 の更新機能も v7 の更新機能も、GitHub の latest の zahyou.exe をダウンロードして入れ替える。
-    # v6 の exe は .bak として残り、v7〜v11 の exe は .old になって v12 の起動で消える(zahyou-net の cleanup_old_versions)
-    ext(callout("v6〜v11 から入れ替える", [
-        "<b>v6〜v11 の［使い方］タブの「更新を確認」→「更新する」で、どれも v12 に入れ替わります</b>"
-        "（v6〜v10 からも、じかに v12 になります）。設定・覚えた座標・インデックスファイルは、そのまま使えます。"
-        "クロスマッチ表は任意です（2.4）。",
-        "v7〜v11 の exe は、入れ替えのあいだだけ zahyou.exe.old として残り、v12 を起動したときに消えます。"
+    # v6 の exe は .bak として残り、v7〜v12 の exe は .old になって v13 の起動で消える(zahyou-net の cleanup_old_versions)
+    ext(callout("v6〜v12 から入れ替える", [
+        "<b>v6〜v12 の［使い方］タブの「更新を確認」→「更新する」で、どれも v13 に入れ替わります</b>"
+        "（v6〜v11 からも、じかに v13 になります）。設定・覚えた座標・インデックスファイル・クロスマッチ表は、そのまま使えます。"
+        "画面は日本語のまま始まります（英語にするなら 2.5）。",
+        "v7〜v12 の exe は、入れ替えのあいだだけ zahyou.exe.old として残り、v13 を起動したときに消えます。"
         "v6 の exe は zahyou.exe.bak（約 102 MB）として残ります。"
-        "v12 はこれを消さないので、v12 が動いたら消してかまいません。",
-        "<b>前のバージョンに戻すとき</b>は、v7〜v11 なら GitHub の Releases のそのバージョンから zahyou.exe をダウンロードして上書きし、"
+        "v13 はこれを消さないので、v13 が動いたら消してかまいません。",
+        "<b>前のバージョンに戻すとき</b>は、v7〜v12 なら GitHub の Releases のそのバージョンから zahyou.exe をダウンロードして上書きし、"
         "v6 なら zahyou.exe.bak を zahyou.exe に名前を戻して置くだけです。設定はそのまま使えます。"
         "API キーの欄の値は v6 では使わず、v6 で設定を保存すると消えます"
-        "（次に v12 を開くと既定のキーに戻ります）。",
+        "（次に v13 を開くと既定のキーに戻ります）。",
         "<b>β版（v7.0.0-beta.N）</b>の「更新を確認」では v7 が出ます（メジャーバージョンが同じものだけを探すため）。"
-        "v7 にしてから、もう一度「更新を確認」→「更新する」で v12 になります。",
+        "v7 にしてから、もう一度「更新を確認」→「更新する」で v13 になります。",
     ], st, kind="note"))
     add(Paragraph("いま使っているバージョンは、<b>ウィンドウのタイトル</b>で分かります"
-                  "（「zahyou v12 — …」。v7 の exe は「zahyou v7.0.0 — …」と出ます）。", st.body))
+                  "（「zahyou v13 — …」。v7 の exe は「zahyou v7.0.0 — …」と出ます）。", st.body))
     ext(callout("ノートブック版は 2 つとも入れ替えてください", [
-        "<b>zahyou_v12.ipynb</b> と <b>zahyou_engine.py</b> は組で動きます。"
+        "<b>zahyou_v13.ipynb</b> と <b>zahyou_engine.py</b> は組で動きます。"
         "片方だけ新しくすると、設定の名前が食い違って動かなくなることがあります。",
         "入れ替えたあとは、ノートブックを開き直して"
         "<b>セル A からやり直して</b>ください"
         "（開いたままだと、古いエンジンが読み込まれたまま残ります）。",
-        "前のノートブック（v11 の zahyou_v11.ipynb・v10 の zahyou_v10.ipynb・v9 の zahyou_v9.ipynb・v8 の zahyou_v8.ipynb・v7 の zahyou_v7.ipynb・v6 の zahyou_v6.ipynb・β版の zahyou_v7_beta.ipynb）から"
-        "移るときは、<b>zahyou_v12.ipynb</b> を開いてください（古いノートブックは消してかまいません）。",
+        "前のノートブック（v12 の zahyou_v12.ipynb・v11 の zahyou_v11.ipynb・v10 の zahyou_v10.ipynb・v9 の zahyou_v9.ipynb・v8 の zahyou_v8.ipynb・v7 の zahyou_v7.ipynb・v6 の zahyou_v6.ipynb・β版の zahyou_v7_beta.ipynb）から"
+        "移るときは、<b>zahyou_v13.ipynb</b> を開いてください（古いノートブックは消してかまいません）。",
     ], st))
 
     ext(h2("やめる（消す）", st, "9.2"))
@@ -1192,7 +1194,7 @@ def build(out_path):
                   "ものから並べてあります。", st.body))
     ext(table([
         ["消すもの", "場所", "大きさ", "備考"],
-        ["本体", "zahyou.exe を置いた場所", "約 13 MB", "削除するだけ"],
+        ["本体", "zahyou.exe を置いた場所", "約 14 MB", "削除するだけ"],
         ["設定と記憶", "%LOCALAPPDATA%\\zahyou<br/>"
          "（下の説明を見てください）", "数 KB",
          "設定と、覚えた座標"],
@@ -1289,8 +1291,8 @@ def build(out_path):
     ext(bullets([
         "GitHub の Releases（最新版）："
         "https://github.com/Akashi3060/zahyou/releases/latest<br/>"
-        "付けているもの: zahyou.exe（デスクトップ版）・zahyou_v12.ipynb と zahyou_engine.py"
-        "（ノートブック版）・zahyou-manual-v4.pdf（このマニュアル）・LICENSE.txt・"
+        "付けているもの: zahyou.exe（デスクトップ版）・zahyou_v13.ipynb と zahyou_engine.py"
+        "（ノートブック版）・zahyou-manual-v4.pdf（このマニュアル）・zahyou-manual-v4-en.pdf（英語版のマニュアル）・LICENSE.txt・"
         "THIRD-PARTY-NOTICES.md（exe に入っているライブラリの一覧）・"
         "zahyou_native の wheel 4 つ（ノートブック版で Rust の解き方を使う部品）・SHA256SUMS.txt（ここまでの SHA256）。"
         "v12 の Release には、クロスマッチ表 gaia-dr4-g16.zgaia（約 2.1 GB）も置いています（［準備］タブのボタンはここからダウンロードします）",

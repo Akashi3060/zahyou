@@ -100,8 +100,16 @@ fn catalog_names(cat: &Catalog) -> Vec<String> {
 /// ディープ検出が測った値(DeepInfo の s_psf・s)から Python と同じ式で書く(Python の `if s_psf` と同じく 0 は「測れなかった」)。
 fn deep_how(info: Option<&DeepInfo>) -> String {
     match info.and_then(|i| i.s_psf).filter(|&s| s != 0.0) {
-        Some(s_psf) => format!("星の幅 (FWHM {:.1} px) に合わせてぼかし", 2.3548 * s_psf),
-        None => format!("星の幅を測れなかったので σ {:.1} px でぼかし", info.map_or(1.5, |i| i.s)),
+        Some(s_psf) => zahyou_i18n::trf!(
+            "星の幅 (FWHM {:.1} px) に合わせてぼかし",
+            "blurred to match the star width (FWHM {:.1} px)",
+            2.3548 * s_psf
+        ),
+        None => zahyou_i18n::trf!(
+            "星の幅を測れなかったので σ {:.1} px でぼかし",
+            "blurred with σ {:.1} px because the star width could not be measured",
+            info.map_or(1.5, |i| i.s)
+        ),
     }
 }
 
@@ -112,7 +120,7 @@ pub(crate) fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
     } else if let Some(s) = p.downcast_ref::<String>() {
         s.clone()
     } else {
-        "(理由不明)".to_string()
+        zahyou_i18n::tr("(理由不明)", "(unknown reason)").to_string()
     }
 }
 
@@ -120,12 +128,12 @@ pub(crate) fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
 fn solution_note(s: &Solution) -> String {
     let mut parts = Vec::new();
     if !s.index_name.is_empty() {
-        parts.push(format!("インデックス {}", s.index_name));
+        parts.push(zahyou_i18n::trf!("インデックス {}", "index {}", s.index_name));
     }
-    parts.push(format!("一致 {} 個", s.nmatch));
-    parts.push(format!("対数オッズ {:.1}", s.logodds));
-    parts.push(format!("quad {} 個", fmt_int(s.quads_tried)));
-    parts.push(format!("{:.1} 秒", s.seconds));
+    parts.push(zahyou_i18n::trf!("一致 {} 個", "{} matches", s.nmatch));
+    parts.push(zahyou_i18n::trf!("対数オッズ {:.1}", "log-odds {:.1}", s.logodds));
+    parts.push(zahyou_i18n::trf!("quad {} 個", "{} quads", fmt_int(s.quads_tried)));
+    parts.push(zahyou_i18n::trf!("{:.1} 秒", "{:.1} s", s.seconds));
     parts.join(" / ")
 }
 
@@ -134,11 +142,23 @@ fn wcs_problem(s: &Solution) -> Option<String> {
     let w = &s.wcs;
     let finite = w.crval.iter().chain(w.crpix.iter()).chain(w.cd.iter().flatten()).all(|v| v.is_finite());
     if !finite {
-        return Some("ValueError: WCS の値に有限でないものがあります".to_string());
+        return Some(
+            zahyou_i18n::tr(
+                "ValueError: WCS の値に有限でないものがあります",
+                "ValueError: the WCS has non-finite values",
+            )
+            .to_string(),
+        );
     }
     let det = w.cd[0][0] * w.cd[1][1] - w.cd[0][1] * w.cd[1][0];
     if !(det != 0.0 && det.is_finite()) {
-        return Some("ValueError: 天球座標の WCS になっていません".to_string());
+        return Some(
+            zahyou_i18n::tr(
+                "ValueError: 天球座標の WCS になっていません",
+                "ValueError: the WCS is not a celestial WCS",
+            )
+            .to_string(),
+        );
     }
     None
 }
@@ -174,7 +194,7 @@ fn build_attempts<'s>(
         .iter()
         .flat_map(|&(cond, hint, range, share)| {
             sets.iter().map(move |&((name, stars), cap)| Attempt {
-                label: format!("{name}の星 {} 個 + {cond}", stars.len()),
+                label: zahyou_i18n::trf!("{name}の星 {} 個 + {cond}", "{} stars from {name} + {cond}", stars.len()),
                 stars,
                 hint,
                 range,
@@ -209,25 +229,33 @@ pub(crate) fn run(req: &OfflineRequest, catalog: &Catalog, params: &Params, ctl:
     let (deep_src, u, dinfo) = match deep {
         Ok(r) => r,
         Err(p) => {
-            log(&format!("\n  ⚠️ ディープ検出に失敗したので、標準の検出の星だけで解きます: panic: {}", panic_text(&*p)));
+            log(&zahyou_i18n::trf!(
+                "\n  ⚠️ ディープ検出に失敗したので、標準の検出の星だけで解きます: panic: {}",
+                "\n  ⚠️ Deep detection failed, so solving with the standard detection's stars only: panic: {}",
+                panic_text(&*p)
+            ));
             (Vec::new(), None, None)
         }
     };
     if !deep_src.is_empty() {
-        log(&format!(
+        log(&zahyou_i18n::trf!(
             "\n  - ディープ検出 (解析エンジンに渡す星): {}、星を {} 個検出 (しきい値 {}σ)",
+            "\n  - Deep detection (stars passed to the solver): {}; {} stars detected (threshold {}σ)",
             deep_how(dinfo.as_ref()),
             deep_src.len(),
             u.map_or("None".to_string(), |u| fmt_g(u, 6))
         ));
     } else if dinfo.is_some() {
         // Python の `elif dinfo:`(検出を最後まで進めて、星が 0 個だったとき)
-        log("\n  - ディープ検出: 星が見つかりませんでした。");
+        log(zahyou_i18n::tr("\n  - ディープ検出: 星が見つかりませんでした。", "\n  - Deep detection: no stars found."));
     }
     let to_stars = |s: &[Source]| -> Vec<FieldStar> { s.iter().map(|c| FieldStar { x: c.x, y: c.y, flux: c.flux }).collect() };
     let deep_stars = to_stars(&deep_src);
     let std_stars = to_stars(req.sources);
-    let star_sets: Vec<StarSet> = [("ディープ検出", &deep_stars[..]), ("標準の検出", &std_stars[..])]
+    let star_sets: Vec<StarSet> = [
+        (zahyou_i18n::tr("ディープ検出", "deep detection"), &deep_stars[..]),
+        (zahyou_i18n::tr("標準の検出", "standard detection"), &std_stars[..]),
+    ]
         .into_iter()
         .filter(|(_, s)| s.len() >= 3)
         .collect();
@@ -236,7 +264,10 @@ pub(crate) fn run(req: &OfflineRequest, catalog: &Catalog, params: &Params, ctl:
         let n_max = req.sources.len().max(n_deep);
         if n_max > 0 {
             // 0 個のとき(「星が 1 つも無い」)は app の案内が出す
-            log(&format!("  ❌ 星が {n_max} 個しかないので解析できません (3 個以上要ります)。"));
+            log(&zahyou_i18n::trf!(
+                "  ❌ 星が {n_max} 個しかないので解析できません (3 個以上要ります)。",
+                "  ❌ Only {n_max} stars were found, so the image cannot be analyzed (at least 3 are needed)."
+            ));
         }
         return Ok(OfflineOutcome { solution: None, n_deep, stop: OfflineStop::TooFewStars });
     }
@@ -246,15 +277,15 @@ pub(crate) fn run(req: &OfflineRequest, catalog: &Catalog, params: &Params, ctl:
     let hint = req.hint;
     let mut conds: Vec<Cond> = Vec::new();
     if let (Some(h), Some(n)) = (hint, narrow) {
-        conds.push(("座標ヒント + スケール既知", Some(h), n, 0.25));
+        conds.push((zahyou_i18n::tr("座標ヒント + スケール既知", "position hint + known scale"), Some(h), n, 0.25));
     }
     if let Some(h) = hint {
-        conds.push(("座標ヒント + スケール全域", Some(h), wide, 0.25));
+        conds.push((zahyou_i18n::tr("座標ヒント + スケール全域", "position hint + full scale range"), Some(h), wide, 0.25));
     }
     if let Some(n) = narrow {
-        conds.push(("全天 + スケール既知", None, n, 0.25));
+        conds.push((zahyou_i18n::tr("全天 + スケール既知", "all sky + known scale"), None, n, 0.25));
     }
-    conds.push(("全天 + スケール全域", None, wide, 0.5));
+    conds.push((zahyou_i18n::tr("全天 + スケール全域", "all sky + full scale range"), None, wide, 0.5));
     // ホットピクセルの多い画像の対策(Python の `_median_sets`): 前処理の結果に 3×3 の中央値フィルターをかけて
     // 星を検出し直し、元の画像の明るい星の多くがフィルター後の明るい星から外れる(= 星より小さい点が明るい星として
     // 検出されている)ときは、フィルター後の星の試行を条件ごとに先に行う
@@ -266,23 +297,30 @@ pub(crate) fn run(req: &OfflineRequest, catalog: &Catalog, params: &Params, ctl:
     let hot = hot_point_count(req.sources, &f_std_src);
     let (f_deep_stars, f_std_stars) = match hot {
         Some((top, lost)) => {
-            log(&format!(
-                "\n  - 元の画像の明るい星 {top} 個のうち {lost} 個が、3×3 の中央値フィルターをかけると明るい星から外れます。"
+            log(&zahyou_i18n::trf!(
+                "\n  - 元の画像の明るい星 {top} 個のうち {lost} 個が、3×3 の中央値フィルターをかけると明るい星から外れます。",
+                "\n  - Of the {top} brightest stars in the original image, {lost} drop out of the bright stars after a 3×3 median filter."
             ));
-            log(
+            log(zahyou_i18n::tr(
                 "    ホットピクセルなど星より小さい点が星として検出されているとみて、中央値フィルターをかけた画像の星を先に試します。",
-            );
+                "    Assuming that points smaller than stars (such as hot pixels) were detected as stars, the median-filtered image's stars are tried first.",
+            ));
             let f_deep = catch_unwind(AssertUnwindSafe(|| zahyou_image::detect_deep(&fprep, &DeepOpts::default())));
             let (f_deep_src, fu, fdinfo) = match f_deep {
                 Ok(r) => r,
                 Err(p) => {
-                    log(&format!("  ⚠️ 中央値フィルター後のディープ検出に失敗しました: panic: {}", panic_text(&*p)));
+                    log(&zahyou_i18n::trf!(
+                        "  ⚠️ 中央値フィルター後のディープ検出に失敗しました: panic: {}",
+                        "  ⚠️ Deep detection after the median filter failed: panic: {}",
+                        panic_text(&*p)
+                    ));
                     (Vec::new(), None, None)
                 }
             };
             if !f_deep_src.is_empty() {
-                log(&format!(
+                log(&zahyou_i18n::trf!(
                     "  - 中央値フィルター後のディープ検出: {}、星を {} 個検出 (しきい値 {}σ)",
+                    "  - Deep detection after the median filter: {}; {} stars detected (threshold {}σ)",
                     deep_how(fdinfo.as_ref()),
                     f_deep_src.len(),
                     fu.map_or("None".to_string(), |u| fmt_g(u, 6))
@@ -294,7 +332,10 @@ pub(crate) fn run(req: &OfflineRequest, catalog: &Catalog, params: &Params, ctl:
     };
     drop(fprep);
     let f_sets: Vec<StarSet> =
-        [("中央値フィルター後のディープ検出", &f_deep_stars[..]), ("中央値フィルター後の標準の検出", &f_std_stars[..])]
+        [
+            (zahyou_i18n::tr("中央値フィルター後のディープ検出", "deep detection after median filter"), &f_deep_stars[..]),
+            (zahyou_i18n::tr("中央値フィルター後の標準の検出", "standard detection after median filter"), &f_std_stars[..]),
+        ]
             .into_iter()
             .filter(|(_, s)| s.len() >= 3)
             .collect();
@@ -308,7 +349,10 @@ pub(crate) fn run(req: &OfflineRequest, catalog: &Catalog, params: &Params, ctl:
         return Err(SolveError::Cancelled);
     }
     if hot.is_some() {
-        log("  - 中央値フィルターをかけた画像でも解けませんでした。ダーク補正をした画像で試してください。");
+        log(zahyou_i18n::tr(
+            "  - 中央値フィルターをかけた画像でも解けませんでした。ダーク補正をした画像で試してください。",
+            "  - Not solved even with the median-filtered image. Try an image with dark-frame correction.",
+        ));
     }
     Ok(tried(None))
 }
@@ -337,11 +381,14 @@ fn run_attempts(
         }
         let left = seconds_left(t_end);
         if left < 2.0 {
-            log("  ⏱ 制限時間に達したので、これ以上の再試行はしません。");
+            log(zahyou_i18n::tr(
+                "  ⏱ 制限時間に達したので、これ以上の再試行はしません。",
+                "  ⏱ The time limit was reached, so no more attempts will be made.",
+            ));
             break;
         }
         let t = if i == total { left } else { left * a.share };
-        log(&format!("\n  [{i}/{total}] {}  (最大 {t:.0} 秒)", a.label));
+        log(&zahyou_i18n::trf!("\n  [{i}/{total}] {}  (最大 {t:.0} 秒)", "\n  [{i}/{total}] {}  (max {t:.0} s)", a.label));
         let mut deadline = Instant::now() + secs(t);
         if let Some(d) = ctl.deadline {
             deadline = deadline.min(d);
@@ -361,20 +408,20 @@ fn run_attempts(
             Ok(None) => continue,
             Err(Abort::Cancelled) => return Err(SolveError::Cancelled),
             Err(Abort::Invalid(m)) => {
-                log(&format!("  ⚠️ 解析エンジンでエラー: ValueError: {m}"));
+                log(&zahyou_i18n::trf!("  ⚠️ 解析エンジンでエラー: ValueError: {m}", "  ⚠️ Solver error: ValueError: {m}"));
                 continue;
             }
             Err(e) => {
-                log(&format!("  ⚠️ 解析エンジンでエラー: {e:?}"));
+                log(&zahyou_i18n::trf!("  ⚠️ 解析エンジンでエラー: {e:?}", "  ⚠️ Solver error: {e:?}"));
                 continue;
             }
         };
         if let Some(why) = wcs_problem(&sol) {
-            log(&format!("  ⚠️ 解の WCS を読めませんでした: {why}"));
+            log(&zahyou_i18n::trf!("  ⚠️ 解の WCS を読めませんでした: {why}", "  ⚠️ Could not read the solution's WCS: {why}"));
             continue;
         }
         log(&format!("    {}", solution_note(&sol)));
-        log(&format!("  ✅ 解析成功 ({})", a.label));
+        log(&zahyou_i18n::trf!("  ✅ 解析成功 ({})", "  ✅ Solved ({})", a.label));
         return Ok(Some(sol));
     }
     Ok(None)

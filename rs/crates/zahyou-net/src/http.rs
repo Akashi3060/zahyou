@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use ureq::Agent;
+use zahyou_i18n::{tr, trf};
 
 /// 1 回に読む大きさ。中止はこの単位で見る。
 pub(crate) const CHUNK: usize = 1 << 20;
@@ -35,9 +36,9 @@ pub(crate) fn download_agent(recv_body: Duration) -> Agent {
 pub(crate) fn describe(e: &ureq::Error) -> String {
     match e {
         ureq::Error::StatusCode(c) => format!("HTTP {c}"),
-        ureq::Error::Timeout(t) => format!("時間切れ ({t})"),
-        ureq::Error::Io(io) => format!("通信エラー ({io})"),
-        ureq::Error::HostNotFound => "宛先が見つかりません".into(),
+        ureq::Error::Timeout(t) => trf!("時間切れ ({t})", "Timed out ({t})"),
+        ureq::Error::Io(io) => trf!("通信エラー ({io})", "Communication error ({io})"),
+        ureq::Error::HostNotFound => tr("宛先が見つかりません", "Host not found").into(),
         other => other.to_string(),
     }
 }
@@ -65,7 +66,7 @@ pub(crate) fn head_size(agent: &Agent, url: &str) -> Result<u64, String> {
         .get("content-length")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim().parse::<u64>().ok())
-        .ok_or_else(|| "Content-Length がありません".to_string())
+        .ok_or_else(|| tr("Content-Length がありません", "Content-Length is missing").to_string())
 }
 
 /// 中止を見ながら待つ(sleep)。
@@ -142,13 +143,13 @@ pub(crate) fn resume_download(
         if let Some(t) = total {
             if have > t {
                 // 壊れている(向こうより大きい)
-                std::fs::remove_file(part).map_err(|e| NetError::Failed(format!("    {name}: 消せません ({e})")))?;
+                std::fs::remove_file(part).map_err(|e| NetError::Failed(trf!("    {name}: 消せません ({e})", "    {name}: cannot delete ({e})")))?;
                 account(-(have as i64));
                 have = 0;
             }
             if have == t {
                 if t == 0 {
-                    File::create(part).map_err(|e| NetError::Failed(format!("書き込めません ({e})")))?;
+                    File::create(part).map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
                 }
                 return Ok(());
             }
@@ -173,10 +174,14 @@ pub(crate) fn resume_download(
                     return Err(NetError::Cancelled);
                 }
                 failures += 1;
-                log(&format!("    {name}: {why} ({failures}/{}) 続きから再開します", opts.retries));
+                log(&trf!(
+                    "    {name}: {why} ({failures}/{}) 続きから再開します",
+                    "    {name}: {why} ({failures}/{}) resuming",
+                    opts.retries
+                ));
                 if failures >= opts.retries {
-                    log(&format!("    {name}: あきらめました。"));
-                    return Err(NetError::Failed(format!("{name}: あきらめました ({why})")));
+                    log(&trf!("    {name}: あきらめました。", "    {name}: giving up."));
+                    return Err(NetError::Failed(trf!("{name}: あきらめました ({why})", "{name}: gave up ({why})")));
                 }
                 let wait = opts.retry_unit.saturating_mul(2u32.saturating_pow(failures).min(20));
                 if !sleep_with_stop(wait, stop) {
@@ -220,17 +225,23 @@ fn request_segment(
                 .and_then(|s| s.split('-').next())
                 .and_then(|s| s.trim().parse::<u64>().ok());
             if start != Some(have) {
-                return Err(NetError::Failed(format!("続きの位置が合いません ({start:?} != {have})")));
+                return Err(NetError::Failed(trf!(
+                    "続きの位置が合いません ({start:?} != {have})",
+                    "Resume position does not match ({start:?} != {have})"
+                )));
             }
             let want = end - have + 1;
             let file = OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(part)
-                .map_err(|e| NetError::Failed(format!("書き込めません ({e})")))?;
+                .map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
             let got = copy_body(resp.body_mut().as_reader(), file, account, stop)?;
             if got != want {
-                return Err(NetError::Failed(format!("途中で切れました ({got} / {want} バイト)")));
+                return Err(NetError::Failed(trf!(
+                    "途中で切れました ({got} / {want} バイト)",
+                    "Connection cut off midway ({got} / {want} bytes)"
+                )));
             }
             Ok(Step::Progress)
         }
@@ -265,13 +276,16 @@ fn request_whole(
         return Err(NetError::Failed(format!("HTTP {s}")));
     }
     // 最初から書き直す
-    let file = File::create(part).map_err(|e| NetError::Failed(format!("書き込めません ({e})")))?;
+    let file = File::create(part).map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
     account(-(have as i64));
     let got = copy_body(resp.body_mut().as_reader(), file, account, stop)?;
     if let Some(t) = total
         && got != t
     {
-        return Err(NetError::Failed(format!("途中で切れました ({got} / {t} バイト)")));
+        return Err(NetError::Failed(trf!(
+            "途中で切れました ({got} / {t} バイト)",
+            "Connection cut off midway ({got} / {t} bytes)"
+        )));
     }
     Ok(Step::Progress)
 }
@@ -296,14 +310,14 @@ fn copy_body(
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 let _ = file.flush();
-                return Err(NetError::Failed(format!("受信エラー ({e})")));
+                return Err(NetError::Failed(trf!("受信エラー ({e})", "Receive error ({e})")));
             }
         };
         file.write_all(&buf[..n])
-            .map_err(|e| NetError::Failed(format!("書き込めません ({e})")))?;
+            .map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
         got += n as u64;
         account(n as i64);
     }
-    file.flush().map_err(|e| NetError::Failed(format!("書き込めません ({e})")))?;
+    file.flush().map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
     Ok(got)
 }

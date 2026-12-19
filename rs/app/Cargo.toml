@@ -14,6 +14,8 @@ name = "zahyou"
 path = "src/main.rs"
 
 [dependencies]
+# 画面とログの言語(日本語 / English)
+zahyou-i18n = { workspace = true }
 zahyou-wcs = { workspace = true }
 zahyou-index = { workspace = true }
 zahyou-image = { workspace = true }

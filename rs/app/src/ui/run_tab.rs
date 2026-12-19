@@ -1,6 +1,7 @@
 //! [解析] タブ: 上段(画像・参照・実行・中止)、左の列(目標・望遠鏡・解析)、右の結果欄。
 
 use eframe::egui::{self, RichText, TextEdit};
+use zahyou_i18n::{tr, trf};
 use zahyou_net::nova::ApiKey;
 
 use super::app::{Action, ZahyouApp, fig_index};
@@ -10,6 +11,10 @@ use super::widgets::{self, Placed};
 
 /// ［解析］タブの API キーの欄の見出し
 pub const API_KEY_LABEL: &str = "API キー (nova.astrometry.net)";
+/// 見出しの表示(言語に合わせる)
+pub fn api_key_label() -> &'static str {
+    tr(API_KEY_LABEL, "API key (nova.astrometry.net)")
+}
 /// 自己診断が部品の記録(placed)で欄を探すときの名前
 pub const API_KEY_FIELD: &str = "API キー";
 /// 欄の egui の id(並びの順から決まる自動の id にせず固定する。上に部品が増えても入力中の状態が保たれる)
@@ -25,32 +30,36 @@ pub fn api_key_selftest(app: &ZahyouApp) -> (bool, String) {
     let k = &app.s.api_key;
     let n = k.expose().chars().count();
     let what = if k.usable().is_none() {
-        "空".to_string()
+        tr("空", "empty").to_string()
     } else if k.is_default() {
-        format!("既定のキーと一致 ({n} 文字)")
+        trf!("既定のキーと一致 ({n} 文字)", "matches the default key ({n} characters)")
     } else if zahyou_net::api_key_from_env().is_some_and(|e| k.usable() == Some(e.as_str())) {
-        format!("環境変数 ASTROMETRY_API_KEY のキー ({n} 文字)")
+        trf!("環境変数 ASTROMETRY_API_KEY のキー ({n} 文字)", "key from environment variable ASTROMETRY_API_KEY ({n} characters)")
     } else {
-        format!("既定のキーと違う ({n} 文字)")
+        trf!("既定のキーと違う ({n} 文字)", "differs from the default key ({n} characters)")
     };
     let ok = field && !app.show_api_key && *k == ApiKey::initial();
     let msg = format!(
         "{} / {} / {what}",
-        if field { "欄あり" } else { "欄が見つからない" },
-        if app.show_api_key { "伏せ字でない" } else { "伏せ字" }
+        if field { tr("欄あり", "field present") } else { tr("欄が見つからない", "field not found") },
+        if app.show_api_key { tr("伏せ字でない", "not masked") } else { tr("伏せ字", "masked") }
     );
     (ok, msg)
 }
 
 /// 欄の下の短い説明(キーの値は書かない。既定か・自分のキーか・空か と、どの方法で使うか)
 pub fn api_key_note(k: &ApiKey) -> String {
-    const USE: &str = "方法が「自動」「オンラインのみ」のときに使います。";
+    let usage = tr("方法が「自動」「オンラインのみ」のときに使います。", "Used when Method is \"Auto\" or \"Online only\".");
     if k.usable().is_none() {
-        "空です。「自動」は問い合わせずにオフラインで解き、「オンラインのみ」は始められません。".to_string()
+        tr(
+            "空です。「自動」は問い合わせずにオフラインで解き、「オンラインのみ」は始められません。",
+            "Empty. \"Auto\" solves offline without querying; \"Online only\" cannot start.",
+        )
+        .to_string()
     } else if k.is_default() {
-        format!("既定のキー (作者のもの) です。{USE}")
+        trf!("既定のキー (作者のもの) です。{usage}", "This is the default key (the author's). {usage}")
     } else {
-        format!("自分のキーです。{USE}")
+        trf!("自分のキーです。{usage}", "This is your own key. {usage}")
     }
 }
 
@@ -59,22 +68,22 @@ impl ZahyouApp {
         let th = self.th;
         // --- 上段 -------------------------------------------------------------
         let top = ui.horizontal(|ui| {
-            widgets::head(ui, th, "画像");
+            widgets::head(ui, th, tr("画像", "Image"));
             ui.add_space(4.0);
             // 右から: 中止・解析を実行・参照...、残りの幅をパスの欄に
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let b = ui.add_enabled(self.busy, egui::Button::new("中止"));
+                let b = ui.add_enabled(self.busy, egui::Button::new(tr("中止", "Stop")));
                 if b.clicked() {
                     self.cancel();
                 }
                 self.placed.push(Placed { name: "中止".into(), rect: b.rect, frame: self.window_rect });
-                let b = ui.add_enabled(!self.busy, widgets::run_button("解析を実行"));
+                let b = ui.add_enabled(!self.busy, widgets::run_button(tr("解析を実行", "Run analysis")));
                 if b.clicked() {
                     self.request(Action::StartAnalysis);
                 }
                 self.placed.push(Placed { name: "解析を実行".into(), rect: b.rect, frame: self.window_rect });
                 ui.add_space(8.0);
-                let b = ui.button("参照...");
+                let b = ui.button(tr("参照...", "Browse..."));
                 if b.clicked() {
                     self.request(Action::ChooseImage);
                 }
@@ -110,7 +119,11 @@ impl ZahyouApp {
         egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 0, top: 0, bottom: 4 })).show_inside(ui, |ui| {
             self.result_head(ui);
             ui.add_space(6.0);
-            let tabs = [(ResultTab::Orig, " 撮影時の向き "), (ResultTab::NorthUp, " 北が上 "), (ResultTab::Log, " ログ ")];
+            let tabs = [
+                (ResultTab::Orig, tr(" 撮影時の向き ", " Original ")),
+                (ResultTab::NorthUp, tr(" 北が上 ", " North up ")),
+                (ResultTab::Log, tr(" ログ ", " Log ")),
+            ];
             if let Some(t) = widgets::tab_strip(ui, th, self.out_tab, &tabs, false) {
                 self.user_select_out(t);
             }
@@ -139,11 +152,11 @@ impl ZahyouApp {
             widgets::muted(ui, th, text);
         };
         // --- 目標 ---
-        let (_, r1) = widgets::group(ui, th, "目標", |ui| {
-            ui.radio_value(&mut self.s.mode, Mode::StarName, "天体名で指定");
+        let (_, r1) = widgets::group(ui, th, tr("目標", "Target"), |ui| {
+            ui.radio_value(&mut self.s.mode, Mode::StarName, tr("天体名で指定", "By star name"));
             ui.add_enabled(self.s.mode == Mode::StarName, TextEdit::singleline(&mut self.s.name).desired_width(f32::INFINITY));
             ui.add_space(6.0);
-            ui.radio_value(&mut self.s.mode, Mode::Coords, "赤経・赤緯で指定");
+            ui.radio_value(&mut self.s.mode, Mode::Coords, tr("赤経・赤緯で指定", "By RA / Dec"));
             egui::Grid::new("radec").num_columns(2).spacing([8.0, 3.0]).show(ui, |ui| {
                 ui.label("RA");
                 ui.add_enabled(self.s.mode == Mode::Coords, TextEdit::singleline(&mut self.s.ra).desired_width(f32::INFINITY));
@@ -153,82 +166,82 @@ impl ZahyouApp {
                 ui.end_row();
             });
             ui.add_space(6.0);
-            ui.radio_value(&mut self.s.mode, Mode::None, "指定しない (完全ブラインド)");
-            wrap_note(ui, "画像がどこを向いているかだけ求めます。矢印は出ません。");
+            ui.radio_value(&mut self.s.mode, Mode::None, tr("指定しない (完全ブラインド)", "None (fully blind)"));
+            wrap_note(ui, tr("画像がどこを向いているかだけ求めます。矢印は出ません。", "Only finds where the image is pointing. No arrow is shown."));
         });
         ui.add_space(8.0);
         // --- 望遠鏡 ---
-        let (_, r2) = widgets::group(ui, th, "望遠鏡", |ui| {
+        let (_, r2) = widgets::group(ui, th, tr("望遠鏡", "Telescope"), |ui| {
             ui.horizontal(|ui| {
-                ui.label("焦点距離 [mm]");
+                ui.label(tr("焦点距離 [mm]", "Focal length [mm]"));
                 ui.add(TextEdit::singleline(&mut self.s.focal).desired_width(80.0));
             });
             ui.add_space(4.0);
-            wrap_note(ui, "空欄でも解けます。入れるとオフラインが速く確実に。");
+            wrap_note(ui, tr("空欄でも解けます。入れるとオフラインが速く確実に。", "It also solves with this blank. Filling it in makes offline faster and more reliable."));
         });
         ui.add_space(8.0);
         // --- 解析 ---
-        let (rects, r3) = widgets::group(ui, th, "解析", |ui| {
+        let (rects, r3) = widgets::group(ui, th, tr("解析", "Analyze"), |ui| {
             let mut rects = Vec::new();
             egui::Grid::new("solve").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-                ui.label("方法");
+                ui.label(tr("方法", "Method"));
                 let cb = egui::ComboBox::from_id_salt("solve_mode")
-                    .selected_text(self.s.solve.label())
+                    .selected_text(self.s.solve.display())
                     .width(ui.available_width().max(120.0))
                     .show_ui(ui, |ui| {
-                        for (label, v) in SOLVE_CHOICES {
-                            ui.selectable_value(&mut self.s.solve, v, label);
+                        for (_, v) in SOLVE_CHOICES {
+                            ui.selectable_value(&mut self.s.solve, v, v.display());
                         }
                     });
                 rects.push(("方法".to_string(), cb.response.rect));
                 ui.end_row();
-                ui.label("探索半径 [°]");
+                ui.label(tr("探索半径 [°]", "Search radius [°]"));
                 let e = ui.add(TextEdit::singleline(&mut self.s.radius).desired_width(64.0));
                 rects.push(("探索半径".to_string(), e.rect));
                 ui.end_row();
             });
             ui.add_space(6.0);
-            for (text, v) in [
-                ("目標の方向を手がかりにする (速い)", &mut self.s.hint),
-                ("検出した星を緑の丸で囲む", &mut self.s.marks),
-                ("画像に入っている座標情報を無視する", &mut self.s.ignore),
+            for (text, shown, v) in [
+                ("目標の方向を手がかりにする (速い)", tr("目標の方向を手がかりにする (速い)", "Use the target direction as a hint (faster)"), &mut self.s.hint),
+                ("検出した星を緑の丸で囲む", tr("検出した星を緑の丸で囲む", "Circle detected stars in green"), &mut self.s.marks),
+                ("画像に入っている座標情報を無視する", tr("画像に入っている座標情報を無視する", "Ignore coordinates stored in the image"), &mut self.s.ignore),
             ] {
-                let c = ui.checkbox(v, text);
+                let c = ui.checkbox(v, shown);
                 rects.push((text.to_string(), c.rect));
             }
             // 「打ち切り [秒]」と 2 つの欄を 1 行に並べると、DPI の高い環境で右の欄が枠からはみ出す(v6 で踏んだ)
             ui.add_space(8.0);
-            ui.label("打ち切り [秒]");
+            ui.label(tr("打ち切り [秒]", "Time limit [s]"));
             ui.horizontal(|ui| {
-                ui.label("オンライン");
+                ui.label(tr("オンライン", "Online"));
                 let e = ui.add(TextEdit::singleline(&mut self.s.t_online).desired_width(52.0));
                 rects.push(("オンライン".to_string(), e.rect));
                 ui.add_space(12.0);
-                ui.label("オフライン");
+                ui.label(tr("オフライン", "Offline"));
                 let e = ui.add(TextEdit::singleline(&mut self.s.t_offline).desired_width(52.0));
                 rects.push(("オフライン".to_string(), e.rect));
             });
             // --- API キー(オンライン解析)。既定は伏せ字、「表示」で見える。「元に戻す」で作者の既定のキーへ ---
             // 欄・「表示」・「元に戻す」を 1 行に並べ、欄は残りの幅(枠の幅が 280 でも、はみ出さない)
             ui.add_space(8.0);
-            ui.label(API_KEY_LABEL);
+            ui.label(api_key_label());
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let b = ui
-                        .add_enabled(!self.s.api_key.is_default(), egui::Button::new("元に戻す"))
-                        .on_hover_text("作者の既定のキー (v6 と同じもの) に戻します");
+                        .add_enabled(!self.s.api_key.is_default(), egui::Button::new(tr("元に戻す", "Reset")))
+                        .on_hover_text(tr("作者の既定のキー (v6 と同じもの) に戻します", "Restores the author's default key (same as v6)"));
                     if b.clicked() {
                         self.s.api_key = ApiKey::default_key();
                         self.save_settings();
                     }
                     rects.push(("元に戻す".to_string(), b.rect));
-                    let c = ui.checkbox(&mut self.show_api_key, "表示");
+                    let c = ui.checkbox(&mut self.show_api_key, tr("表示", "Show"));
                     rects.push(("表示".to_string(), c.rect));
                     let e = ui.add(
                         TextEdit::singleline(self.s.api_key.edit())
                             .id_salt(API_KEY_FIELD_ID)
                             .password(!self.show_api_key)
-                            .hint_text("空 (問い合わせない)")
+                            .hint_text(tr("空 (問い合わせない)", "Empty (no online query)"))
                             .font(fonts::path(pt(10.0)))
                             .desired_width(ui.available_width()),
                     );
