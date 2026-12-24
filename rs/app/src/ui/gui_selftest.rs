@@ -182,6 +182,11 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
 mod tests {
     use super::*;
 
+    /// 天体名と機材の記憶(cache.json)を一時ファイルへ向ける(解析まで進むテストが、利用者の記憶を書き換えないように)
+    fn temp_cache() {
+        zahyou_net::cache::override_path(std::env::temp_dir().join(format!("zahyou-test-cache-{}.json", std::process::id())));
+    }
+
     /// テストの画像: `$ZAHYOU_TEST_IMAGES/Downloads/<name>`(ZAHYOU_TEST_IMAGES が無ければホームフォルダー。
     /// 作者のホームの絶対パスをソースに書かない)。
     fn test_image(name: &str) -> std::path::PathBuf {
@@ -200,6 +205,7 @@ mod tests {
             eprintln!("SKIP: {} が無い", img.display());
             return;
         }
+        temp_cache();
         super::super::settings::override_path(std::env::temp_dir().join("zahyou-test-cancel.json"));
         let ctx = egui::Context::default();
         let (defs, report) = fonts::build();
@@ -238,6 +244,7 @@ mod tests {
             eprintln!("SKIP: {} かインデックスファイルが無い", img.display());
             return;
         }
+        temp_cache();
         super::super::settings::override_path(std::env::temp_dir().join("zahyou-test-cancel-lag.json"));
         let ctx = egui::Context::default();
         let (defs, report) = fonts::build();
@@ -274,6 +281,7 @@ mod tests {
 
     #[test]
     fn 画像が無いと知らせる() {
+        temp_cache();
         super::super::settings::override_path(std::env::temp_dir().join("zahyou-test-cancel.json"));
         let ctx = egui::Context::default();
         let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
@@ -300,6 +308,7 @@ mod tests {
 
     /// ウィンドウを出さない画面(確認はいつも「キャンセル」)。設定は一時ファイル、インデックスファイルの置き場所は空のフォルダー
     fn headless_app(sub: &str) -> (ZahyouApp, std::path::PathBuf) {
+        temp_cache();
         super::super::settings::override_path(std::env::temp_dir().join("zahyou-test-cancel.json"));
         let ctx = egui::Context::default();
         let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
