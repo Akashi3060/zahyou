@@ -335,3 +335,73 @@ fn fetch_bench_local() {
     eprintln!("Rust fetch_index: ok={} {:.0} MB {secs:.2} s ({:.0} MB/s)", r.ok, total as f64 / 1e6, total as f64 / 1e6 / secs);
     assert!(r.ok);
 }
+
+/// サーバーが応答せず黙っていても、中止はすぐ効く(以前は応答の上限の 120 秒・本文の上限の 240 秒まで待っていた)。
+#[test]
+fn cancel_works_while_the_server_is_silent() {
+    let silent = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let s2 = silent.clone();
+    let data = fake_index(5206, 0, 20_000);
+    let d2 = data.clone();
+    let srv = TestServer::start(move |r| {
+        if r.method != "HEAD" {
+            s2.store(true, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(Duration::from_secs(6));
+        }
+        serve_bytes(r, &d2, true)
+    });
+    let dest = temp_dir("fetch-silent");
+    let t0 = std::time::Instant::now();
+    let r = fetch_index_with(
+        &["index-5206-00.fits".to_string()],
+        &dest,
+        &opts(&srv.url()),
+        &|_, _| {},
+        &|| silent.load(std::sync::atomic::Ordering::SeqCst),
+        &|m| eprintln!("[log] {m}"),
+    );
+    assert!(r.cancelled);
+    assert!(t0.elapsed() < Duration::from_secs(4), "中止に {:?} かかった", t0.elapsed());
+}
+
+/// 手元のファイルが正しく読めるなら、サーバーの言う大きさと違っても消さない(ログイン画面などが返ってきたとき)。
+#[test]
+fn keeps_a_valid_file_when_the_server_reports_another_size() {
+    let srv = TestServer::start(|_| Resp::new(200, "<html>login</html>"));
+    let dest = temp_dir("fetch-keep");
+    let good = fake_index(5206, 0, 20_000);
+    std::fs::write(dest.join("index-5206-00.fits"), &good).unwrap();
+    let r = run(&dest, &opts(&srv.url()), &["index-5206-00.fits".to_string()], None);
+    assert!(r.res.ok, "{:?}", r.log);
+    assert_eq!(r.res.already, 1);
+    assert_eq!(std::fs::read(dest.join("index-5206-00.fits")).unwrap(), good);
+}
+
+/// 続きから頼んだのに違う大きさの全体が返ってきたら、途中までのぶんを消さずに失敗にする。
+#[test]
+fn keeps_the_partial_file_when_the_body_is_something_else() {
+    let data = fake_index(5206, 0, 20_000);
+    let len = data.len() as u64;
+    let srv = TestServer::start(move |r| {
+        if r.method == "HEAD" { Resp { claim_len: Some(len), ..Resp::new(200, "") } } else { Resp::new(200, "<html>login</html>") }
+    });
+    let dest = temp_dir("fetch-keep-part");
+    let part = dest.join("index-5206-00.fits.part");
+    std::fs::write(&part, &data[..9_000]).unwrap();
+    let r = run(&dest, &opts(&srv.url()), &["index-5206-00.fits".to_string()], None);
+    assert!(!r.res.ok);
+    assert_eq!(std::fs::read(&part).unwrap(), &data[..9_000]);
+}
+
+/// 応答しないサーバーで、大きさの分からないファイルを何百本も 1 本ずつ試し続けない。
+#[test]
+fn gives_up_when_no_size_is_available() {
+    let srv = TestServer::start(|_| Resp::new(500, "down"));
+    let dest = temp_dir("fetch-down");
+    let names: Vec<String> = (0..40).map(|i| format!("index-5206-{i:02}.fits")).collect();
+    let r = run(&dest, &opts(&srv.url()), &names, None);
+    assert!(!r.res.ok);
+    assert_eq!(r.res.failed.len(), names.len());
+    // 最初にまとめて 1 回ずつ + 3 本だけやり直し
+    assert_eq!(srv.requests().len(), names.len() + 3);
+}

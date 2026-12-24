@@ -415,8 +415,14 @@ impl<'a> Runner<'a> {
         let online = match p.solve_mode {
             SolveMode::Online => true,
             SolveMode::Offline => false,
-            SolveMode::Auto => self.env.online.unwrap_or_else(zahyou_net::internet_available),
+            SolveMode::Auto => match self.env.online {
+                Some(b) => b,
+                None => zahyou_net::internet_available_stoppable(&|| self.cancelled(false)).unwrap_or(false),
+            },
         };
+        if self.cancelled(true) {
+            return self.res;
+        }
         self.log(if online {
             tr("\n🌍 オンライン環境で実行します。", "\n🌍 Running online.")
         } else {
@@ -425,6 +431,9 @@ impl<'a> Runner<'a> {
 
         // ------------------------------------------------------------ 目標 ---
         let target = self.resolve_target(online);
+        if self.cancelled(true) {
+            return self.res;
+        }
         self.res.target = target;
         let hint = target.filter(|_| p.use_target_as_hint);
         let (scale_hint, scale_why) =
@@ -619,7 +628,7 @@ impl<'a> Runner<'a> {
         let index_dir =
             if p.index_dir.as_os_str().is_empty() { PathBuf::from(DEFAULT_INDEX_DIR) } else { p.index_dir.clone() };
         let local = zahyou_net::LocalCatalog::path_in(&index_dir);
-        if let Ok(r) = zahyou_net::resolve_target_local(name, online, &self.cache_file, Some(&local), &log) {
+        if let Ok(r) = zahyou_net::resolve_target_local(name, online, &self.cache_file, Some(&local), &log, &|| self.cancelled(false)) {
             return Some((r.ra, r.dec));
         }
         if !ra_s.is_empty()
@@ -1732,6 +1741,9 @@ pub fn parse_coords(ra: &str, dec: &str) -> Result<(f64, f64), String> {
     }
     let r = parse_angle_deg(&ra).map_err(|e| trf!("赤経: {e}", "RA: {e}"))?;
     let d = parse_angle_deg(&dec).map_err(|e| trf!("赤緯: {e}", "Dec: {e}"))?;
+    if !r.is_finite() || !d.is_finite() {
+        return Err(tr("数が大きすぎます", "The number is too large").to_string());
+    }
     if d.abs() > 90.0 {
         return Err(trf!(
             "赤緯は -90°〜+90° の範囲で入れてください ({}°)",

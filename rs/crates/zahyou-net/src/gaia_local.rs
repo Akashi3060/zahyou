@@ -381,12 +381,24 @@ impl LocalCatalog {
     }
 
     fn read_bytes(&mut self, sec: Sec, byte_off: u64, len: usize) -> Result<Vec<u8>, String> {
-        let mut b = vec![0u8; len];
+        // 長さは表の中の値から決まるので、壊れた表で落ちないように、失敗を受けられる形で確保する
+        let mut b = Vec::new();
+        b.try_reserve_exact(len).map_err(|_| self.corrupt())?;
+        b.resize(len, 0u8);
         self.file
             .seek(SeekFrom::Start(self.offs[sec as usize] + byte_off))
             .and_then(|_| self.file.read_exact(&mut b))
             .map_err(|e| trf!("{} を読めません: {e}", "Cannot read {}: {e}", self.path.display()))?;
         Ok(b)
+    }
+
+    /// 中の値が食い違っているときの文(ヘッダーと大きさは合っているが、中身が壊れている)
+    fn corrupt(&self) -> String {
+        trf!(
+            "{} が壊れています。ダウンロードし直してください",
+            "{} is corrupted. Please download it again",
+            self.path.display()
+        )
     }
 
     fn u32s(&mut self, sec: Sec, i: u64, n: usize) -> Result<Vec<u32>, String> {
@@ -539,6 +551,9 @@ impl LocalCatalog {
         let mut count = 0usize;
         for b in b0..=b1 {
             let (f0, f1) = (firsts[(b - b0) as usize], firsts[(b - b0 + 1) as usize]);
+            if f0 > f1 || f1 > self.n_cells {
+                return Err(self.corrupt());
+            }
             let nc = f1 - f0;
             if nc == 0 {
                 continue;
@@ -558,8 +573,11 @@ impl LocalCatalog {
             };
             for (c0, c1) in ranges {
                 let se = self.u32s(Sec::CellStart, u64::from(f0 + c0), (c1 - c0 + 2) as usize)?;
-                let (s, e) = (se[0], *se.last().expect("2 つ以上"));
-                if e <= s {
+                let (Some(&s), Some(&e)) = (se.first(), se.last()) else { continue };
+                if s > e || u64::from(e) > self.n_stars || !se.is_sorted() {
+                    return Err(self.corrupt());
+                }
+                if e == s {
                     continue;
                 }
                 let n = (e - s) as usize;

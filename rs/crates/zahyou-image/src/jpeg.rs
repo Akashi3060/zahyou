@@ -13,6 +13,8 @@
 use zahyou_i18n::tr;
 use rayon::prelude::*;
 
+use crate::array::check_memory;
+
 /// ジグザグの順 → 自然な順(はみ出した位置は 63。libjpeg の jpeg_natural_order と同じ)。
 const NATURAL: [usize; 80] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21,
@@ -24,6 +26,16 @@ const NATURAL: [usize; 80] = [
 pub(crate) fn truncated() -> &'static str {
     tr("JPEG のデータが途中で切れています", "JPEG data is truncated")
 }
+
+/// 大きすぎる・走査が多すぎる JPEG の文の頭(ほかの復号器で読み直しても同じなので、読み直さない)
+pub(crate) fn too_large() -> &'static str {
+    tr("JPEG が大きすぎます", "JPEG is too large")
+}
+
+/// 全部の成分の係数(16 bit)の数の上限
+const MAX_COEFS: usize = 1 << 31;
+/// 走査(SOS)の数の上限。ふつうのプログレッシブは 10 前後。小さなファイルに走査を大量に並べて止まらなくなるのを防ぐ
+const MAX_SCANS: usize = 100;
 
 /// 復号した画像。`channels` は 1(グレー)・3(R G B)・4(libjpeg の出力の C M Y K。Pillow はこれを反転して使う)。
 pub(crate) struct Jpeg {
@@ -720,6 +732,7 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
     let mut adobe: Option<u8> = None;
     let mut pos = 2usize;
     let mut eoi = false;
+    let mut scans = 0usize;
     while pos + 1 < d.len() {
         if d[pos] != 0xFF {
             pos += 1;
@@ -783,6 +796,7 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
                 let vmax = comps.iter().map(|c| c.v).max().unwrap_or(1);
                 let mcux = w.div_ceil(8 * hmax);
                 let mcuy = h.div_ceil(8 * vmax);
+                let (mut coefs, mut blocks) = (0usize, 0usize);
                 for c in comps.iter_mut() {
                     if hmax % c.h != 0 || vmax % c.v != 0 {
                         return Err(tr("JPEG の色差のサンプリング係数の比が整数ではありません", "JPEG chroma sampling factor ratio is not an integer").into());
@@ -792,10 +806,22 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
                     c.dw = (w * c.h).div_ceil(hmax);
                     c.dh = (h * c.v).div_ceil(vmax);
                     let n = c.bw.checked_mul(c.bh).and_then(|x| x.checked_mul(64)).ok_or(tr("JPEG が大きすぎます", "JPEG is too large"))?;
-                    if n > (1usize << 30) {
-                        return Err(tr("JPEG が大きすぎます", "JPEG is too large").into());
-                    }
-                    c.coefs.try_reserve_exact(n).map_err(|_| tr("JPEG が大きすぎてメモリに載りません", "JPEG is too large to fit in memory").to_string())?;
+                    coefs = coefs.saturating_add(n);
+                    blocks += c.dw.div_ceil(8) * c.dh.div_ceil(8);
+                }
+                if coefs > MAX_COEFS {
+                    return Err(too_large().into());
+                }
+                // どのブロックも DC の符号に 1 bit 以上使う。ファイルがそれより小さければ、大きさの数字が壊れているか、
+                // 中身が切れている(数百バイトのファイルのために何 GB も確保しない)
+                if blocks > d.len().saturating_mul(8) {
+                    return Err(truncated().into());
+                }
+                // 係数(2 バイト)のほかに、成分の面・伸ばした面・出力で 1 画素あたり 3 バイトずつ
+                check_memory(coefs as u128 * 2 + (w * h * nf) as u128 * 3)?;
+                for c in comps.iter_mut() {
+                    let n = c.bw * c.bh * 64;
+                    c.coefs.try_reserve_exact(n).map_err(|_| too_large().to_string())?;
                     c.coefs.resize(n, 0);
                 }
                 frame = Some(Frame { w, h, progressive: m == 0xC2, comps, hmax, vmax, mcux, mcuy });
@@ -858,6 +884,10 @@ pub(crate) fn decode(d: &[u8]) -> Result<Jpeg, String> {
             }
             0xDA => {
                 let fr = frame.as_mut().ok_or(tr("JPEG の SOS が SOF より前にあります", "JPEG SOS comes before SOF"))?;
+                scans += 1;
+                if scans > MAX_SCANS {
+                    return Err(zahyou_i18n::trf!("{} (走査が {MAX_SCANS} を超えています)", "{} (more than {MAX_SCANS} scans)", too_large()));
+                }
                 let ns = *seg.first().ok_or(tr("JPEG の SOS が短すぎます", "JPEG SOS is too short"))? as usize;
                 if ns == 0 || ns > 4 || seg.len() < 1 + ns * 2 + 3 {
                     return Err(tr("JPEG の SOS が不正です", "Invalid JPEG SOS").into());

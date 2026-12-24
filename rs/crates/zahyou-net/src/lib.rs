@@ -85,3 +85,12 @@ pub fn internet_available_at(base: &str, timeout: Duration) -> bool {
         .iter()
         .any(|url| agent.get(url).call().is_ok())
 }
+
+/// [`internet_available`] で、待つ間も中止を見るもの。中止なら None。
+pub fn internet_available_stoppable(stop: &dyn Fn() -> bool) -> Option<bool> {
+    match http::run_stoppable(stop, |_| Ok(internet_available())) {
+        Ok(b) => Some(b),
+        Err(NetError::Cancelled) => None,
+        Err(NetError::Failed(_)) => Some(false),
+    }
+}

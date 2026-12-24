@@ -57,7 +57,7 @@ pub type Host<'a> = Option<&'a eframe::Frame>;
 
 /// 画面の部品から頼まれた処理(ダイアログを出しうるもの)。描き終えてから、本体のウィンドウを持ち主にして順に行う
 /// (eframe の Frame は update の間しか借りられないので、描く途中の部品からは直接呼ばない)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     ChooseImage,
     StartAnalysis,
@@ -71,6 +71,10 @@ pub enum Action {
     PrepareAll,
     CheckUpdate,
     ApplyUpdate,
+    /// 「おすすめをまとめてダウンロード」の続き(今あるスケールを数え終わった)
+    RecommendedCounted(Vec<u32>),
+    /// 「まとめて準備する」の続き(今あるスケールを数え終わった)
+    PrepareCounted(Vec<u32>),
 }
 
 /// 起動のしかた(画面の撮影・自己診断のときの指定)
@@ -84,6 +88,19 @@ pub struct Options {
     pub no_startup_checks: bool,
     /// 設定を保存しない(画面の撮影)
     pub no_save: bool,
+    /// ダイアログの答え(headless のときだけ。画面を自動で操作する --exercise が使う)
+    pub fake: Option<Fake>,
+    /// この枚数を描いたら GPU のデバイスを捨てる(開き直しのテスト。隠しの引数 --debug-lose-gpu)
+    pub debug_lose_gpu: Option<u64>,
+}
+
+/// OS のダイアログの代わりの答え
+#[derive(Clone, Debug, Default)]
+pub struct Fake {
+    /// 確認に「OK」と答える
+    pub yes: bool,
+    /// ファイル・フォルダーの選択の答え
+    pub path: Option<PathBuf>,
 }
 
 /// 結果の 3 つの数字の見出しの既定
@@ -172,7 +189,36 @@ pub struct ZahyouApp {
     pub shot: Option<super::shot::ShotPlan>,
     /// 頼まれた処理(このフレームを描き終えてから行う)
     actions: Vec<Action>,
+    /// 今の重い処理が終わったら行う処理(ワーカーから Msg::Next で届く)
+    next_action: Option<Action>,
+
+    // --- エラーの受け止め(frame_with) ---
+    /// 続けて描けなかった枚数
+    draw_failures: u32,
+    /// 最後のエラーの文(描画を止めたときの画面に出す)と、同じエラーが続いた数
+    ui_error: (String, u32),
+    /// GPU が失われたので閉じるところ
+    closing_for_gpu: bool,
+    /// 最後に settings::remember に渡した値
+    remembered: Option<Settings>,
+    /// 描画をこの回数だけ panic させる(テスト)
+    #[cfg(test)]
+    pub test_draw_panics: u32,
 }
+
+/// 解析の間、結果の欄に出す文
+fn analyzing() -> &'static str {
+    tr("解析しています...", "Analyzing...")
+}
+
+/// 続けてこれだけ描けなかったら、図を片付けてみる
+const DRAW_FAILURES_DROP_FIGURES: u32 = 2;
+/// 続けてこれだけ描けなかったら、描画を止めて知らせだけを出す
+const DRAW_FAILURES_STOP: u32 = 4;
+/// 画面のスレッドでファイルの有無や大きさを待つ時間の上限
+const FILE_WAIT: Duration = Duration::from_millis(1500);
+/// 同じ画面のエラーをログに書く数の上限
+const UI_ERROR_LOG_MAX: u32 = 3;
 
 impl ZahyouApp {
     pub fn new(ctx: &egui::Context, fonts: FontReport, opts: Options) -> ZahyouApp {
@@ -229,6 +275,13 @@ impl ZahyouApp {
             quit_at: None,
             shot: None,
             actions: Vec::new(),
+            next_action: None,
+            draw_failures: 0,
+            ui_error: (String::new(), 0),
+            closing_for_gpu: false,
+            remembered: None,
+            #[cfg(test)]
+            test_draw_panics: 0,
         };
         theme::apply(ctx, app.th);
         app.startup();
@@ -242,12 +295,21 @@ impl ZahyouApp {
         if let Some(r) = crate::RENDER_INFO.get() {
             self.log_run_line(&trf!("描画: {r}", "Rendering: {r}"));
         }
+        if std::env::var_os(crate::GPU_LOST_ENV).is_some() {
+            self.log_run_line(tr(
+                "⚠️ GPU がリセットされたか、描画でエラーが起きたため、画面を開き直しました。入力欄の値は残っていますが、解析の結果は消えています。",
+                "⚠️ The window was reopened because the GPU was reset or a rendering error occurred. The values you entered are kept, but the analysis result is gone.",
+            ));
+            if let Some(l) = super::errors::where_logged() {
+                self.log_run_line(&l);
+            }
+        }
         if self.opts.no_startup_checks {
             return;
         }
         // 前のバージョンの入れ替えで残った zahyou.exe.old を消す(入れ替えの直後は古いプロセスが終わるのを少し待つ)
         if let Ok(exe) = std::env::current_exe() {
-            std::thread::spawn(move || {
+            worker::spawn_quiet(self.job(LogTo::Run), "cleanup-old", move |_| {
                 let _ = zahyou_net::cleanup_old_versions(&exe, Duration::from_secs(10));
             });
         }
@@ -348,14 +410,18 @@ impl ZahyouApp {
                         Err(e) => trf!("図を保存できませんでした: {e}", "Could not save the figure: {e}"),
                     };
                 }
+                Msg::Next(a) => self.next_action = Some(a),
                 Msg::Done(final_msg) => {
                     self.busy = false;
                     self.status = final_msg;
                     self.progress = Progress::Idle;
+                    // 続きの処理は busy を下ろしてから(続きも重い処理を始めるため)
+                    self.actions.extend(self.next_action.take());
                 }
                 Msg::Failed { to, msg, detail } => {
                     let mut lines = vec![String::new(), format!("❌ panic: {msg}")];
                     lines.extend(detail.iter().rev().take(12).rev().map(|l| format!("   {l}")));
+                    lines.extend(super::errors::where_logged());
                     for l in lines {
                         match to {
                             LogTo::Run => self.log_run_line(&l),
@@ -363,6 +429,9 @@ impl ZahyouApp {
                         }
                     }
                     self.status = tr("失敗しました。ログを見てください。", "Failed. See the log.").into();
+                    if to == LogTo::Run && self.detail == analyzing() {
+                        self.detail = tr("解析の途中でエラーが起きました。", "An error occurred during the analysis.").into();
+                    }
                 }
             }
         }
@@ -408,6 +477,8 @@ impl ZahyouApp {
             Action::PrepareAll => self.prepare_all(host),
             Action::CheckUpdate => self.check_update(host),
             Action::ApplyUpdate => self.apply_update(host),
+            Action::RecommendedCounted(have) => self.recommended_counted(host, &have),
+            Action::PrepareCounted(have) => self.prepare_counted(host, &have),
         }
     }
 
@@ -421,7 +492,8 @@ impl ZahyouApp {
     ) -> rfd::MessageDialogResult {
         self.dialogs.push(text.to_string());
         if self.opts.headless {
-            return rfd::MessageDialogResult::Cancel;
+            let yes = self.opts.fake.as_ref().is_some_and(|f| f.yes);
+            return if yes { rfd::MessageDialogResult::Ok } else { rfd::MessageDialogResult::Cancel };
         }
         let mut d = rfd::MessageDialog::new().set_title(APP_NAME).set_description(text).set_level(level).set_buttons(buttons);
         if let Some(f) = host {
@@ -430,13 +502,17 @@ impl ZahyouApp {
         d.show()
     }
 
-    /// ファイルの選択のダイアログ(持ち主があれば、そのウィンドウに従うモーダル)
-    fn file_dialog(host: Host) -> rfd::FileDialog {
+    /// ファイルの選択のダイアログ(持ち主があれば、そのウィンドウに従うモーダル)。`show` で開いて、選んだものを返す。
+    /// headless ならダイアログを出さず、`Options::fake` の答えを返す
+    fn file_dialog(&self, host: Host, show: impl FnOnce(rfd::FileDialog) -> Option<PathBuf>) -> Option<PathBuf> {
+        if self.opts.headless {
+            return self.opts.fake.as_ref().and_then(|f| f.path.clone());
+        }
         let d = rfd::FileDialog::new();
-        match host {
+        show(match host {
             Some(f) => d.set_parent(f),
             None => d,
-        }
+        })
     }
 
     pub fn info(&mut self, host: Host, text: &str) {
@@ -483,16 +559,17 @@ impl ZahyouApp {
 
     // ============================================================ 解析 ===
     pub fn choose_image(&mut self, host: Host) {
-        let picked = Self::file_dialog(host)
-            .set_title(tr("天体画像を選ぶ", "Select an astronomical image"))
-            .add_filter(tr("天体画像", "Astronomical images"), &["fits", "fit", "fts", "fz", "png", "jpg", "jpeg", "tif", "tiff"])
-            .add_filter("FITS", &["fits", "fit", "fts", "fz"])
-            .add_filter(tr("画像", "Images"), &["png", "jpg", "jpeg", "tif", "tiff"])
-            .add_filter(tr("すべて", "All files"), &["*"])
-            .pick_file();
+        let picked = self.file_dialog(host, |d| {
+            d.set_title(tr("天体画像を選ぶ", "Select an astronomical image"))
+                .add_filter(tr("天体画像", "Astronomical images"), &["fits", "fit", "fts", "fz", "png", "jpg", "jpeg", "tif", "tiff"])
+                .add_filter("FITS", &["fits", "fit", "fts", "fz"])
+                .add_filter(tr("画像", "Images"), &["png", "jpg", "jpeg", "tif", "tiff"])
+                .add_filter(tr("すべて", "All files"), &["*"])
+                .pick_file()
+        });
         if let Some(p) = picked {
             self.s.image = p.display().to_string();
-            if let Ok(m) = std::fs::metadata(&p) {
+            if let Some(Ok(m)) = worker::with_limit(FILE_WAIT, { let p = p.clone(); move || std::fs::metadata(p) }) {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 self.log_run_line(&trf!(
                     "画像を選びました: {name}  ({:.1} MB)",
@@ -509,7 +586,7 @@ impl ZahyouApp {
         if let Some(p) = dropped.into_iter().next() {
             self.s.image = p.display().to_string();
             self.tab = TopTab::Run;
-            if let Ok(m) = std::fs::metadata(&p) {
+            if let Some(Ok(m)) = worker::with_limit(FILE_WAIT, { let p = p.clone(); move || std::fs::metadata(p) }) {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 self.log_run_line(&trf!(
                     "画像を選びました: {name}  ({:.1} MB)",
@@ -523,7 +600,8 @@ impl ZahyouApp {
     /// 「解析を実行」
     pub fn start_analysis(&mut self, host: Host) {
         let path = self.s.image.trim().to_string();
-        if path.is_empty() || !Path::new(&path).exists() {
+        // 切れたネットワークのパスでは exists() が何十秒も返らないので、待つのは少しだけ(分からなければ解析のほうで確かめる)
+        if path.is_empty() || worker::with_limit(FILE_WAIT, { let p = PathBuf::from(&path); move || p.exists() }) == Some(false) {
             self.warn(host, tr("画像を選んでください。", "Please select an image."));
             return;
         }
@@ -556,7 +634,7 @@ impl ZahyouApp {
         // v6 は見出しを戻していなかった(ブラインドのあとに目標ありで解くと見出しが違ったまま)
         self.caps = caps_target().map(String::from);
         self.vals = ["—", "—", "—"].map(String::from);
-        self.detail = tr("解析しています...", "Analyzing...").into();
+        self.detail = analyzing().into();
         self.out_tab = ResultTab::Log; // こちらからの切り替え(好みとしては覚えない)
         let params = bridge::params(&self.s);
         let debug_wcs = self.opts.debug_wcs.clone();
@@ -576,7 +654,7 @@ impl ZahyouApp {
         self.fig_src = [None, None];
     }
 
-    fn show_result(&mut self, r: ResultView) {
+    pub(super) fn show_result(&mut self, r: ResultView) {
         if r.cancelled || self.cancel.load(Ordering::Relaxed) {
             self.detail = tr("中止しました。", "Stopped.").into();
             return;
@@ -639,12 +717,13 @@ impl ZahyouApp {
         };
         // v6 と同じく、拡大・移動しているならその範囲のまま保存する(ダイアログを開く前の表示で決める)
         let view = self.figs.get(which).and_then(|f| f.as_ref()).and_then(|f| f.zoomed_view());
-        let Some(path) = Self::file_dialog(host)
-            .set_title(tr("図を保存", "Save figure"))
-            .set_file_name("image.png")
-            .add_filter(tr("PNG 画像", "PNG image"), &["png"])
-            .save_file()
-        else {
+        let picked = self.file_dialog(host, |d| {
+            d.set_title(tr("図を保存", "Save figure"))
+                .set_file_name("image.png")
+                .add_filter(tr("PNG 画像", "PNG image"), &["png"])
+                .save_file()
+        });
+        let Some(path) = picked else {
             return;
         };
         let dark = self.s.theme == super::theme::ThemeName::Dark;
@@ -664,7 +743,8 @@ impl ZahyouApp {
 
     // ============================================================ 準備 ===
     pub fn choose_indexdir(&mut self, host: Host) {
-        if let Some(d) = Self::file_dialog(host).set_title(tr("インデックスファイルの置き場所", "Index file folder")).pick_folder() {
+        let picked = self.file_dialog(host, |d| d.set_title(tr("インデックスファイルの置き場所", "Index file folder")).pick_folder());
+        if let Some(d) = picked {
             let d = d.display().to_string();
             self.s.indexdir = d.clone();
             self.forget_env();
@@ -759,17 +839,24 @@ impl ZahyouApp {
         self.env_state = Some(st);
     }
 
-    /// 押したときの置き場所で、そろって検査に通っているスケールを数え直す(Python の _have_scales)。
-    ///
-    /// 起動時や「状態を確認」のときの結果(env_state)は使わない。置き場所を変えた直後や、Explorer でインデックスファイルを
-    /// 消したあとは古いので、それで「足りないスケールなし」と判断すると確認なしで何 GB もダウンロードし始める。
-    /// 検査はファイルの大きさと更新時刻で覚えているので、2 回目からは速い。
-    fn have_scales(&self) -> Vec<u32> {
-        survey::survey(&self.index_dir()).index.scales
-    }
-
     fn marked(&self) -> Vec<u32> {
         self.marks.iter().filter(|(_, v)| **v).map(|(k, _)| *k).collect()
+    }
+
+    /// 押したときの置き場所で、そろって検査に通っているスケールを数え直す(前に調べた結果は置き場所を変える前のものかも
+    /// しれず、それで「足りないスケールなし」と判断すると、確認なしで何 GB もダウンロードし始める)。
+    ///
+    /// 今の置き場所にあるスケールをワーカーで数え、終わったら `then` の処理へ進む(画面のスレッドで数えると、切れた
+    /// ネットワークドライブや眠っているディスクで、画面が何十秒も固まる)
+    fn count_scales(&mut self, host: Host, then: fn(Vec<u32>) -> Action) {
+        let dir = self.index_dir();
+        self.bg(host, tr("置き場所を調べています...", "Checking the folder..."), LogTo::Env, move |job| {
+            let have = survey::survey(&dir).index.scales;
+            if !job.cancelled() {
+                job.send(Msg::Next(then(have)));
+            }
+            String::new()
+        });
     }
 
     /// 「必要なスケールを選ぶ」
@@ -850,8 +937,12 @@ impl ZahyouApp {
 
     /// 「おすすめをまとめてダウンロード」
     pub fn download_recommended(&mut self, host: Host) {
+        self.count_scales(host, Action::RecommendedCounted);
+    }
+
+    /// 「おすすめをまとめてダウンロード」の続き(have = 今あるスケール)
+    fn recommended_counted(&mut self, host: Host, have: &[u32]) {
         let want = zahyou_net::recommended_scales();
-        let have = self.have_scales();
         let need: Vec<u32> = want.iter().copied().filter(|s| !have.contains(s)).collect();
         let before = self.marks.clone();
         for (k, v) in self.marks.iter_mut() {
@@ -982,8 +1073,13 @@ impl ZahyouApp {
     /// ダウンロードするスケールがあるときは、チェックの有無にかかわらず押したときの置き場所で数え直して容量を見せて聞く。
     /// 聞いたスケールより多く足りなくなっていたら(聞いている間に消したなど)、ワーカーはダウンロードせずに止める。
     pub fn prepare_all(&mut self, host: Host) {
+        self.count_scales(host, Action::PrepareCounted);
+    }
+
+    /// 「まとめて準備する」の続き(have = 今あるスケール)
+    fn prepare_counted(&mut self, host: Host, have: &[u32]) {
         let scales = self.marked();
-        let need = survey::need_scales(&scales, &self.have_scales());
+        let need = survey::need_scales(&scales, have);
         if !need.is_empty() {
             let mb = zahyou_net::scales_mb(&need) as f64;
             let head = if scales.is_empty() {
@@ -1125,8 +1221,137 @@ impl ZahyouApp {
     }
 
     /// 画面 1 枚ぶん。描き終えたら、頼まれた処理を host(本体のウィンドウ)を持ち主にして行う
+    ///
+    /// 途中で panic してもアプリを終わらせない: その処理だけをやめて、ログと errors.log に書いて続ける
+    /// (受け止めないと、解いた結果もログも失って終わる)。続けて描けなければ、図を片付け、それでも描けなければ
+    /// 知らせだけの画面にする。
     pub fn frame_with(&mut self, ctx: &egui::Context, host: Host) {
-        self.pump();
+        if let Err(e) = worker::guarded(|| self.pump()) {
+            self.ui_failed(tr("画面の更新", "Updating the window"), e);
+        }
+        self.on_gpu_errors(ctx, super::errors::take_gpu_errors());
+        if self.draw_failures >= DRAW_FAILURES_STOP {
+            self.stopped_screen(ctx);
+        } else {
+            match worker::guarded(|| self.draw(ctx)) {
+                Ok(()) => self.draw_failures = 0,
+                Err(e) => {
+                    self.draw_failures += 1;
+                    self.ui_failed(tr("画面の描画", "Drawing the window"), e);
+                    if self.draw_failures == DRAW_FAILURES_DROP_FIGURES {
+                        self.clear_figures();
+                        self.out_tab = ResultTab::Log;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        }
+        if self.run_actions(host) {
+            // 処理が変えた状態(ログ・タブ・busy)を次の 1 枚で描く
+            ctx.request_repaint();
+        }
+        if self.busy || self.quit_at.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(60));
+        }
+    }
+
+    /// GPU のエラーを受けたとき。使えないテクスチャーを貼ろうとしたフレームは丸ごと捨てられるので、図を出したままだと
+    /// 画面が何も描かれなくなる。図を閉じて、理由の出ているログのタブにする
+    pub fn on_gpu_errors(&mut self, ctx: &egui::Context, gpu_errors: Vec<String>) {
+        if !gpu_errors.is_empty() && self.figs.iter().any(Option::is_some) {
+            self.clear_figures();
+            self.out_tab = ResultTab::Log;
+            self.status = tr("描画のエラーのため、図を閉じました。ログを見てください。", "The figures were closed because of a rendering error. See the log.").into();
+            ctx.request_repaint();
+        }
+        for e in gpu_errors {
+            self.log_run_line("");
+            self.log_run_line(&trf!("⚠️ 描画のエラー: {e}", "⚠️ Rendering error: {e}"));
+            if let Some(l) = super::errors::where_logged() {
+                self.log_run_line(&l);
+            }
+        }
+    }
+
+    /// 頼まれた処理を順に行う。1 つでもあれば真
+    pub fn run_actions(&mut self, host: Host) -> bool {
+        let acts = std::mem::take(&mut self.actions);
+        let any = !acts.is_empty();
+        for a in acts {
+            if let Err(e) = worker::guarded(|| self.perform(a, host)) {
+                self.ui_failed(tr("ボタンの処理", "Handling the button"), e);
+            }
+        }
+        any
+    }
+
+    /// 頼まれた処理が残っているか
+    #[cfg(test)]
+    pub fn has_actions(&self) -> bool {
+        !self.actions.is_empty()
+    }
+
+    /// 画面のスレッドで受け止めた panic を、ログとステータスバーに出す
+    fn ui_failed(&mut self, what: &str, (msg, detail): (String, Vec<String>)) {
+        let text = format!("{msg}\n{}", detail.join("\n"));
+        if self.ui_error.0 == text {
+            self.ui_error.1 = self.ui_error.1.saturating_add(1);
+        } else {
+            self.ui_error = (text, 1);
+        }
+        self.status = tr("エラーが起きました。ログを見てください。", "An error occurred. See the log.").into();
+        if self.ui_error.1 > UI_ERROR_LOG_MAX {
+            return; // 毎フレーム同じエラーが続くとき、ログを埋めない
+        }
+        self.log_run_line("");
+        self.log_run_line(&trf!(
+            "❌ {what}の途中でエラーが起きたため、この処理をやめました。zahyou はこのまま使えます。",
+            "❌ {what}: an error occurred, so this operation was stopped. You can keep using zahyou."
+        ));
+        self.log_run_line(&format!("   {msg}"));
+        for l in detail.iter().take(4) {
+            self.log_run_line(&format!("   {l}"));
+        }
+        if let Some(l) = super::errors::where_logged() {
+            self.log_run_line(&l);
+        }
+    }
+
+    /// 続けて描けなかったときの画面(知らせと、初めの状態に戻すボタンだけ)
+    fn stopped_screen(&mut self, ctx: &egui::Context) {
+        let mut reset = false;
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(20.0);
+            ui.label(tr(
+                "画面を描く途中でエラーが続いたため、描画を止めました。",
+                "Drawing was stopped because errors kept occurring while drawing the window.",
+            ));
+            ui.add_space(8.0);
+            ui.label(&self.ui_error.0);
+            if let Some(l) = super::errors::where_logged() {
+                ui.label(l.trim());
+            }
+            ui.add_space(12.0);
+            reset = ui.button(tr("画面を初めの状態に戻す", "Reset the window")).clicked();
+        });
+        if reset {
+            self.clear_figures();
+            self.log_run.clear();
+            self.log_env.clear();
+            self.tab = TopTab::Run;
+            self.out_tab = ResultTab::Log;
+            self.draw_failures = 0;
+            ctx.request_repaint();
+        }
+    }
+
+    /// 画面 1 枚ぶんの描画(部品を並べる)
+    fn draw(&mut self, ctx: &egui::Context) {
+        #[cfg(test)]
+        if self.test_draw_panics > 0 {
+            self.test_draw_panics -= 1;
+            panic!("試験のエラー");
+        }
         self.take_dropped(ctx);
         self.placed.clear();
         self.window_rect = ctx.content_rect();
@@ -1152,14 +1377,6 @@ impl ZahyouApp {
                     TopTab::Help => self.help_tab(ui),
                 }
             });
-        let acts = std::mem::take(&mut self.actions);
-        if !acts.is_empty() {
-            for a in acts {
-                self.perform(a, host);
-            }
-            // 処理が変えた状態(ログ・タブ・busy)を次の 1 枚で描く
-            ctx.request_repaint();
-        }
         self.frames += 1;
         if self.first_frame_ms.is_none() {
             let ms = crate::process_elapsed_ms();
@@ -1175,9 +1392,6 @@ impl ZahyouApp {
                     font.as_deref().unwrap_or(tr("日本語フォントなし", "no Japanese font"))
                 );
             }
-        }
-        if self.busy || self.quit_at.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(60));
         }
     }
 
@@ -1236,6 +1450,30 @@ impl eframe::App for ZahyouApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.frame_with(ctx, Some(frame));
         super::shot::after_frame(self, ctx);
+        // 描画の途中(この関数の外)で止まっても、入力欄の値が残るように覚えておく(main が開き直す前に保存する)
+        if !self.opts.no_save && self.remembered.as_ref() != Some(&self.s) {
+            self.remembered = Some(self.s.clone());
+            super::settings::remember(&self.s);
+        }
+        // GPU のデバイスが失われたら(ドライバーの更新・リセット)、このウィンドウにはもう描けない。
+        // 閉じて、main が同じ入力のまま開き直す
+        if super::errors::gpu_lost() && !self.closing_for_gpu {
+            self.closing_for_gpu = true;
+            self.save_settings();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if self.opts.debug_lose_gpu.is_some_and(|n| n == self.frames)
+            && let Some(rs) = frame.wgpu_render_state()
+        {
+            rs.device.destroy();
+            // 失われた知らせは、デバイスの poll の中で届く
+            let _ = rs.device.poll(eframe::wgpu::PollType::Poll);
+            ctx.request_repaint();
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        super::errors::window_closed();
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -1277,7 +1515,7 @@ mod result_memory_tests {
     fn 図を消したら前の結果を握らない() {
         super::super::settings::override_path(std::env::temp_dir().join("zahyou-test-cancel.json"));
         let ctx = egui::Context::default();
-        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true };
+        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
         let mut app = ZahyouApp::new(&ctx, Default::default(), opts);
         // 解けた結果: 表示している間は figs・fig_src だけが持ち、clear_figures() で手放す
         // (以前は last_result が前の結果を次の結果まで握っていて、ここで参照が 2 になっていた)

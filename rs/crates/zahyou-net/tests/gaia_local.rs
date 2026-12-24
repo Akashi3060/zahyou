@@ -387,6 +387,46 @@ fn broken_files() {
     assert!(LocalCatalog::open(&p).unwrap_err().contains("バージョン 1"));
 }
 
+/// ヘッダーと大きさは正しいが、中の値が壊れている表。どこが壊れていても、落ちたり何 GB も確保したりせずに終わる。
+#[test]
+fn corrupted_contents_do_not_panic() {
+    let (_d, full, _) = table("gaia-local-flip", 4);
+    let good = std::fs::read(&full).unwrap();
+    let d = temp_dir("gaia-local-flip-out");
+    let p = d.join("x.zgaia");
+    let try_all = |bytes: &[u8], what: &str| {
+        std::fs::write(&p, bytes).unwrap();
+        let r = std::panic::catch_unwind(|| {
+            let Ok(mut c) = LocalCatalog::open(&p) else { return };
+            for (ra, dec) in [(61.911991, 41.0), (0.0, 0.0), (359.9999, -89.9999), (12.0, 89.9999), (180.0, -45.0)] {
+                let _ = c.nearest(ra, dec, 5.0);
+            }
+            for n in ["HIP 1", "TYC 1-1-1", "UCAC4 660-000002", "SAO 1", "X1", "R1"] {
+                if let Some(cn) = zahyou_net::gaia_local::parse_cat_name(n) {
+                    let _ = c.lookup(cn);
+                }
+            }
+        });
+        assert!(r.is_ok(), "{what} で panic");
+    };
+    // 4 バイトずつ、大きな値・0 に置き換える(先頭のヘッダーも、中の表も)
+    let step = (good.len() / 600).max(1) * 4;
+    for at in (0..good.len().saturating_sub(4)).step_by(step.max(4)) {
+        for v in [[0xffu8; 4], [0u8; 4], [0xff, 0xff, 0xff, 0x7f]] {
+            let mut b = good.clone();
+            b[at..at + 4].copy_from_slice(&v);
+            try_all(&b, &format!("{at} バイト目"));
+        }
+    }
+    // ヘッダーの後ろを全部同じ値に
+    for v in [0xffu8, 0x7f, 0x01] {
+        let mut b = good.clone();
+        let n = b.len();
+        b[4096.min(n)..].fill(v);
+        try_all(&b, &format!("後ろを全部 {v:#x}"));
+    }
+}
+
 /// 名前を検索する流れ: 表にある星表番号はネットを使わずに返す(オフラインでも)。表に無い名前はキャッシュへ。
 #[test]
 fn resolve_with_local_table() {

@@ -9,6 +9,7 @@
 //!   zahyou.exe --bench-gui [<画像>] [--out f]                    画面まわりの速さ(フォント・インデックスファイルの検査・図の縮小の段階)
 //!   zahyou.exe --shot <png> [...]                               画面を自分で撮って閉じる(ui/shot.rs)
 //!   zahyou.exe --bench-ui <画像> [...]                           描画方式のベンチマーク(ウィンドウを出す。ui/bench_ui.rs)
+//!   zahyou.exe --exercise [...]                                 画面を自動で操作して異常を探す(ui/exercise.rs)
 //!
 //! 描き方(DirectX 12 か OpenGL か・どの GPU か)は `RenderChoice`。既定と、開けなかったときに順に試す描き方は
 //! `RENDER_ORDER`(決めた根拠は docs/rust-port.md の「描画方式の実測と決定」)。手で選ぶときは --dx12 / --glow / --gpu display|low|high|warp。
@@ -64,7 +65,8 @@ pub fn process_elapsed_ms() -> f64 {
 fn main() -> ExitCode {
     let _ = START.set(Instant::now());
     ui::worker::install_panic_hook();
-    let args: Vec<String> = std::env::args().collect();
+    // args() は、文字にできない引数(壊れたファイル名など)があると panic する
+    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
     // --lang ja|en: 設定の言語より優先する(撮影・自己診断を英語で回す)
     if let Some(l) = arg_value(&args, "--lang").and_then(|v| zahyou_i18n::Lang::from_key(&v)) {
         zahyou_i18n::force_lang(l);
@@ -75,6 +77,8 @@ fn main() -> ExitCode {
         ui::cli::engine_check(&args)
     } else if has(&args, "--selftest") {
         ui::cli::selftest(&args)
+    } else if has(&args, "--exercise") || has(&args, "--exercise-child") {
+        ui::exercise::run(&args)
     } else if has(&args, "--bench-ui") {
         // 描画方式のベンチマーク(本物のウィンドウを出して図を自動で動かす)
         ui::bench_ui::run(&args)
@@ -127,6 +131,11 @@ fn run_gui(args: &[String]) -> i32 {
             native,
             Box::new(move |cc| {
                 let _ = RENDER_INFO.set(describe_renderer(cc));
+                // wgpu の既定では、GPU のエラー(メモリー不足など)は panic = アプリの終了になる。記録して続ける
+                if let Some(rs) = &cc.wgpu_render_state {
+                    rs.device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| ui::errors::on_gpu_error(&e.to_string())));
+                    rs.device.set_device_lost_callback(|reason, msg| ui::errors::on_gpu_lost(&format!("{reason:?} {msg}")));
+                }
                 let report = ui::fonts::setup(&cc.egui_ctx);
                 ui::style::apply(&cc.egui_ctx);
                 let opts = Options {
@@ -134,6 +143,8 @@ fn run_gui(args: &[String]) -> i32 {
                     debug_wcs: arg_value(&args_owned, "--debug-wcs").map(PathBuf::from),
                     no_startup_checks: has(&args_owned, "--no-startup-checks"),
                     no_save: shooting,
+                    fake: None,
+                    debug_lose_gpu: arg_value(&args_owned, DEBUG_LOSE_GPU).and_then(|v| v.parse().ok()),
                 };
                 let mut app = ZahyouApp::new(&cc.egui_ctx, report, opts);
                 if shooting {
@@ -151,26 +162,31 @@ fn run_gui(args: &[String]) -> i32 {
         let _ = writeln!(f, "run_native_returned_ms={:.1}", process_elapsed_ms());
         let _ = writeln!(f, "renderer={}", RENDER_INFO.get().map(String::as_str).unwrap_or("(開けなかった)"));
     }
+    // GPU のデバイスが失われて閉じたか、描画のライブラリーの中で止まった: 同じ入力のまま開き直す。
+    // 画面の部品とボタンの処理の panic は App::update の中で受け止めているので、ここまで来る panic は、GPU への描画の途中
+    // (デバイスが失われた・メモリー不足で転送の領域を作れない、など)で起きたもの
+    let stopped = ui::errors::gpu_lost() || result.is_err();
+    if stopped && FRAME_SHOWN.load(std::sync::atomic::Ordering::Relaxed) && !shooting {
+        ui::settings::save_remembered();
+        let why = match &result {
+            Err((msg, detail)) => format!("{msg}\n{}", detail.join("\n")),
+            Ok(_) => String::new(),
+        };
+        return reopen_after_gpu_loss(args, &why);
+    }
     let why = match result {
         Ok(Ok(())) => return 0,
         Ok(Err(e)) => e.to_string(),
         Err((msg, detail)) => {
-            // 一度でも描けたあとの panic は、画面の不具合(開き直さない)
+            // 一度でも描けたあとの panic(撮影のとき。ふつうは上で開き直している)
             if FRAME_SHOWN.load(std::sync::atomic::Ordering::Relaxed) {
-                eprintln!("{}", zahyou_i18n::trf!("画面が止まりました: {msg}", "The window stopped: {msg}"));
-                if !shooting {
-                    tell_failure(&zahyou_i18n::trf!(
-                        "zahyou の画面が止まりました。\n\n{msg}\n{}",
-                        "The zahyou window stopped.\n\n{msg}\n{}",
-                        detail.join("\n")
-                    ));
-                }
+                say_err(&zahyou_i18n::trf!("画面が止まりました: {msg}", "The window stopped: {msg}"));
                 return 1;
             }
             format!("{msg} ({})", detail.join(" / "))
         }
     };
-    eprintln!("{}", zahyou_i18n::trf!("画面を開けませんでした ({}): {why}", "Could not open the window ({}): {why}", choice.label()));
+    say_err(&zahyou_i18n::trf!("画面を開けませんでした ({}): {why}", "Could not open the window ({}): {why}", choice.label()));
     // これまでに開けなかった描き方(開き直した先なら、前のプロセスの分も環境変数で受け取る)
     let mut tried: Vec<String> = if choice.step.is_some_and(|k| k > 0) {
         std::env::var(RENDER_FAILED_ENV).ok().map(|s| s.lines().map(String::from).collect()).unwrap_or_default()
@@ -211,6 +227,41 @@ fn run_gui(args: &[String]) -> i32 {
             tried.join("\n")
         ));
     }
+    1
+}
+
+/// 隠しの引数: この枚数を描いたら GPU のデバイスを捨てる(開き直しのテスト)
+const DEBUG_LOSE_GPU: &str = "--debug-lose-gpu";
+/// GPU が失われて開き直した回数を子のプロセスへ渡す環境変数
+pub const GPU_LOST_ENV: &str = "ZAHYOU_GPU_LOST";
+
+/// GPU のデバイスが失われた(ドライバーの更新・リセット)あと、同じ入力のまま開き直す。
+/// 開き直した先でもすぐ失われるようなら、2 回でやめて知らせる(開き直しをくり返さない)
+fn reopen_after_gpu_loss(args: &[String], why: &str) -> i32 {
+    let times = std::env::var(GPU_LOST_ENV).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let logged = ui::errors::where_logged().unwrap_or_default();
+    if times < 2 {
+        let mut rest: Vec<&String> = Vec::new();
+        let mut it = args.iter().skip(1);
+        while let Some(a) = it.next() {
+            if a == DEBUG_LOSE_GPU {
+                it.next();
+            } else {
+                rest.push(a);
+            }
+        }
+        let spawned = std::env::current_exe()
+            .and_then(|exe| std::process::Command::new(exe).args(rest).env(GPU_LOST_ENV, (times + 1).to_string()).spawn());
+        if spawned.is_ok() {
+            return 0;
+        }
+    }
+    tell_failure(&zahyou_i18n::trf!(
+        "GPU がリセットされたか、描画でエラーが起きたため、zahyou の画面を続けられません。\nもう一度 zahyou を起動してください(入力欄の値は残っています)。\n\n{}\n{}",
+        "The GPU was reset or a rendering error occurred, so the zahyou window cannot continue.\nPlease start zahyou again (the values you entered are kept).\n\n{}\n{}",
+        why.trim(),
+        logged.trim()
+    ));
     1
 }
 
@@ -383,10 +434,14 @@ impl RenderChoice {
             },
             power_preference,
             native_adapter_selector: selector,
-            device_descriptor: std::sync::Arc::new(move |_adapter: &wgpu::Adapter| wgpu::DeviceDescriptor {
+            device_descriptor: std::sync::Arc::new(move |adapter: &wgpu::Adapter| wgpu::DeviceDescriptor {
                 label: Some("zahyou"),
                 // egui の既定と同じ(図は 8192 px を超えるとタイルに分けて貼る。ui/figure.rs)
-                required_limits: wgpu::Limits { max_texture_dimension_2d: 8192, ..wgpu::Limits::default() },
+                // 上限は GPU の出せる値まで上げる(8192 のままだと、画面を 3 枚並べた幅などに広げたとき、表示先を作れない)
+                required_limits: wgpu::Limits {
+                    max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d.clamp(8192, 16384),
+                    ..wgpu::Limits::default()
+                },
                 memory_hints: if lean { wgpu::MemoryHints::MemoryUsage } else { wgpu::MemoryHints::Performance },
                 ..Default::default()
             }),
@@ -394,6 +449,11 @@ impl RenderChoice {
         egui_wgpu::WgpuConfiguration {
             present_mode: if self.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync },
             wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup),
+            // 既定は「失われた」表示先でも飛ばすだけで、画面が固まったままになる。作り直す
+            on_surface_error: std::sync::Arc::new(|e| match e {
+                wgpu::SurfaceError::Lost => egui_wgpu::SurfaceErrorAction::RecreateSurface,
+                _ => egui_wgpu::SurfaceErrorAction::SkipFrame,
+            }),
             ..Default::default()
         }
     }
@@ -426,6 +486,18 @@ fn relaunch_args(args: &[String], k: usize) -> Vec<String> {
     out
 }
 
+/// 標準エラー出力へ 1 行書く。書けなくても止まらない(eprintln! は、受け手の無いパイプにつながっていると panic する)
+pub fn say_err(s: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{s}");
+}
+
+/// 標準出力へ 1 行書く。書けなくても止まらない
+pub fn say_out(s: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{s}");
+}
+
 /// 改行や続く空白を 1 つの空白にして 1 行にする
 fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -452,7 +524,7 @@ pub fn describe_renderer(cc: &eframe::CreationContext<'_>) -> String {
     zahyou_i18n::tr("不明", "unknown").into()
 }
 
-/// 一度でも画面を描いたか(描いたあとの panic は開き直さない)
+/// 一度でも画面を描いたか(描く前の失敗は、別の描き方で開き直す。描いたあとの失敗は、同じ描き方で開き直す)
 pub static FRAME_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 画面を開けなかった・止まったことをメッセージボックスで知らせる(exe は windows サブシステムなので、標準エラーは見えない)

@@ -109,7 +109,7 @@ pub fn after_frame(app: &mut ZahyouApp, ctx: &egui::Context) {
         let [w, h] = img.size;
         let buf: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
         if let Err(e) = image::save_buffer(&path, &buf, w as u32, h as u32, image::ExtendedColorType::Rgba8) {
-            eprintln!("{}", zahyou_i18n::trf!("撮影した画面を書けません: {e}", "Could not write the captured screenshot: {e}"));
+            crate::say_err(&zahyou_i18n::trf!("撮影した画面を書けません: {e}", "Could not write the captured screenshot: {e}"));
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         return;

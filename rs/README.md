@@ -69,6 +69,7 @@ export ZAHYOU_CACHE="$T/cache.json" ZAHYOU_SETTINGS="$T/gui.json" LOCALAPPDATA="
 cache.json は空から始めて終わったら消すので、結果はその PC の記憶によらない。2026-10-17 から。以前は Python 版の自己診断と
 同じく cache.json は利用者のものを読み書きしていた)。覚えた値で確かめたいときは ZAHYOU_CACHE に cache.json のコピーを指す。
 `--shot`・`--first-frame` は gui.json だけを向ける(**cache.json は向けない**)ので、手で動かすときは上の 3 つを設定する。
+思わぬエラーは、設定と同じフォルダーの `errors.log` に残る(docs/rust-port.md 16.3 節)。
 テスト `app/tests/selftest_isolation.rs` が、3 つを外した exe の `--selftest` で `%LOCALAPPDATA%\zahyou` ができないことを見る。
 
 ## exe の入口
@@ -85,7 +86,10 @@ zahyou.exe --bench-gui [<画像>] [--out f]     画面まわりの速さ
 zahyou.exe --bench-ui <画像> [--glow|--dx12] [--gpu …] [--mem lean|perf] [--no-vsync] [--cycles N] [--out f.json]
                                               描画方式のベンチマーク(本物のウィンドウで図を自動で動かす。docs/rust-port.md 9 節)
 zahyou.exe --engine-check / --update-check [--out f]
-隠し: --debug-wcs <.wcs>(オフライン解析の代わりにその WCS を解にする)・--first-frame <txt>・--no-startup-checks・
+zahyou.exe --exercise [--seconds 45] [--runs 8] [--seed 1] [--index-dir d] [--out f]
+                                              でたらめな操作を続けて、異常終了と固まりを探す(docs/rust-port.md 16.4 節)
+隠し: --debug-lose-gpu N(N フレーム目で GPU を失わせる。開き直しの試験)・
+      --debug-wcs <.wcs>(オフライン解析の代わりにその WCS を解にする)・--first-frame <txt>・--no-startup-checks・
       --mem lean|perf・--no-vsync・--no-hw(OpenGL をハードウェア支援なしで開く)・--render-step N(開き直しが自分で付ける)
 ```
 

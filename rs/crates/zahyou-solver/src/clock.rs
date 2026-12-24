@@ -45,9 +45,9 @@ impl<'a> Clock<'a> {
         Ok(())
     }
 
-    /// タイムアウトを外した同じ時計(中止は見る)。
-    pub fn without_deadline(&self) -> Clock<'a> {
-        Clock { deadline: None, cancel: self.cancel }
+    /// タイムアウトの時刻だけを変えた時計(中止は同じものを見る)。
+    pub fn with_deadline(&self, deadline: Instant) -> Clock<'a> {
+        Clock { deadline: Some(deadline), cancel: self.cancel }
     }
 
     /// 並列の処理が止まったとき、中止のフラグが立っていれば中止を優先する(タイムアウトと同時のとき)。

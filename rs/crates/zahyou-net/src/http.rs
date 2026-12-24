@@ -4,12 +4,22 @@ use crate::NetError;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use ureq::Agent;
 use zahyou_i18n::{tr, trf};
 
-/// 1 回に読む大きさ。中止はこの単位で見る。
-pub(crate) const CHUNK: usize = 1 << 20;
+/// 本文を 1 回に読む大きさ。
+const CHUNK: usize = 256 << 10;
+/// 読んだが、まだファイルに書いていない塊の数の上限
+const QUEUE: usize = 8;
+/// 中止を見る間隔
+const POLL: Duration = Duration::from_millis(50);
+/// 本文の途中で、これだけ何も届かなければ切れたとみなす(続きから頼み直す)
+const STALL: Duration = Duration::from_secs(60);
+/// 大きさの分からないものをダウンロードするときの上限
+const MAX_UNKNOWN: u64 = 1 << 30;
 
 /// 全体の待ち時間を決めたエージェント。`status_err` が偽なら 4xx/5xx も Ok で返す。
 pub(crate) fn agent(timeout: Duration, status_err: bool) -> Agent {
@@ -50,6 +60,59 @@ pub(crate) fn read_text(resp: &mut ureq::http::Response<ureq::Body>, limit: u64)
         .limit(limit)
         .read_to_string()
         .map_err(|e| describe(&e))
+}
+
+/// サーバーの応答をログやエラーの文に入れるときに切る(行が何 MB にもなると、画面が重くなる)。
+pub(crate) fn brief(s: &str) -> String {
+    const MAX: usize = 200;
+    match s.char_indices().nth(MAX) {
+        Some((i, _)) => format!("{}…", &s[..i]),
+        None => s.to_string(),
+    }
+}
+
+/// 要求 f を別のスレッドで走らせ、中止のフラグを 50 ms ごとに見ながら終わるのを待つ。
+///
+/// 中止なら f の終わりを待たずに Err(Cancelled) を返し、f に渡したフラグ(abandon)を立てる(画像の本文の読み出しは
+/// それを見て止まる)。f はそのまま裏で時間切れまで続くことがあるが、結果は捨てる。スレッドを作れなければ
+/// その場で走らせる(そのときは中止を待てない)。
+pub(crate) fn run_stoppable<T: Send + 'static>(
+    stop: &dyn Fn() -> bool,
+    f: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
+) -> Result<T, NetError> {
+    if stop() {
+        return Err(NetError::Cancelled);
+    }
+    let abandon = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel();
+    let slot = Arc::new(std::sync::Mutex::new(Some(f)));
+    let (slot2, abandon2) = (slot.clone(), abandon.clone());
+    let spawned = std::thread::Builder::new().name("net-request".into()).spawn(move || {
+        let f = slot2.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(f) = f {
+            let _ = tx.send(f(abandon2));
+        }
+    });
+    if spawned.is_err() {
+        // スレッドを作れない(リソース不足)。中止は待てないが、その場で投げる
+        let f = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        return match f {
+            Some(f) => f(abandon).map_err(NetError::Failed),
+            None => Err(NetError::Failed(tr("要求を始められませんでした", "Could not start the request").into())),
+        };
+    }
+    loop {
+        if stop() {
+            abandon.store(true, Ordering::Relaxed);
+            return Err(NetError::Cancelled);
+        }
+        match rx.recv_timeout(POLL) {
+            Ok(r) => return r.map_err(NetError::Failed),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // f が panic した
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(NetError::Failed(tr("要求の途中で問題が起きました", "A problem occurred during the request").into())),
+        }
+    }
 }
 
 /// HEAD で大きさ(Content-Length)を聞く。
@@ -142,7 +205,11 @@ pub(crate) fn resume_download(
         let mut have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
         if let Some(t) = total {
             if have > t {
-                // 壊れている(向こうより大きい)
+                // 壊れている(向こうより大きい)。2 つの zahyou が同じファイルに書いているとくり返すので、失敗に数える
+                failures += 1;
+                if failures > opts.retries {
+                    return Err(NetError::Failed(trf!("{name}: あきらめました (大きさが合いません)", "{name}: gave up (size mismatch)")));
+                }
                 std::fs::remove_file(part).map_err(|e| NetError::Failed(trf!("    {name}: 消せません ({e})", "    {name}: cannot delete ({e})")))?;
                 account(-(have as i64));
                 have = 0;
@@ -151,17 +218,19 @@ pub(crate) fn resume_download(
                 if t == 0 {
                     File::create(part).map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
                 }
+                flush_to_disk(part);
                 return Ok(());
             }
         }
         let r = if range_ok {
-            request_segment(&seg_agent, url, part, have, total.unwrap_or(0), opts, account, stop)
+            request_segment(seg_agent.clone(), url, part, have, total.unwrap_or(0), opts, account, stop)
         } else {
             request_whole(url, part, have, total, opts, account, stop)
         };
         match r {
             Ok(Step::Progress) => {
                 if total.is_none() {
+                    flush_to_disk(part);
                     return Ok(());
                 }
             }
@@ -192,10 +261,149 @@ pub(crate) fn resume_download(
     }
 }
 
+/// 書いたものをディスクまで届かせる(直後に電源が切れても、中身がゼロのファイルを正しい名前で残さない)。
+fn flush_to_disk(part: &Path) {
+    if let Ok(f) = OpenOptions::new().write(true).open(part) {
+        let _ = f.sync_all();
+    }
+}
+
+/// 応答の頭
+struct Head {
+    status: u16,
+    content_range: Option<String>,
+    content_length: Option<u64>,
+}
+
+/// 裏のスレッドから届くもの
+enum Piece {
+    Head(Head),
+    Data(Vec<u8>),
+    End,
+    Fail(String),
+}
+
+/// 通信を裏のスレッドで行い、届いたものを受け取る口。通信が黙って止まっても、待つ側は 50 ms ごとに中止を見られる。
+/// 待つ側がやめる(この値を捨てる)と、裏のスレッドは次に渡そうとしたときか、通信の時間切れで終わる。
+struct Incoming {
+    rx: mpsc::Receiver<Piece>,
+}
+
+impl Incoming {
+    fn start(agent: Agent, url: &str, headers: Vec<(String, String)>) -> Result<Incoming, NetError> {
+        let (tx, rx) = mpsc::sync_channel(QUEUE);
+        let url = url.to_string();
+        std::thread::Builder::new()
+            .name("net-download".into())
+            .spawn(move || {
+                let mut req = agent.get(&url);
+                for (k, v) in &headers {
+                    req = req.header(k, v);
+                }
+                let mut resp = match req.call() {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let _ = tx.send(Piece::Fail(describe(&e)));
+                        return;
+                    }
+                };
+                let text = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(|s| s.trim().to_string());
+                let head = Head {
+                    status: resp.status().as_u16(),
+                    content_range: text("content-range"),
+                    content_length: text("content-length").and_then(|s| s.parse().ok()),
+                };
+                if tx.send(Piece::Head(head)).is_err() {
+                    return;
+                }
+                let mut reader = resp.body_mut().as_reader();
+                let mut buf = vec![0u8; CHUNK];
+                loop {
+                    let piece = match reader.read(&mut buf) {
+                        Ok(0) => Piece::End,
+                        Ok(n) => Piece::Data(buf[..n].to_vec()),
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(e) => Piece::Fail(trf!("受信エラー ({e})", "Receive error ({e})")),
+                    };
+                    let last = !matches!(piece, Piece::Data(_));
+                    if tx.send(piece).is_err() || last {
+                        return;
+                    }
+                }
+            })
+            .map_err(|e| NetError::Failed(trf!("要求を始められませんでした ({e})", "Could not start the request ({e})")))?;
+        Ok(Incoming { rx })
+    }
+
+    /// 次に届くものを待つ。中止なら Cancelled、`limit` の間何も届かなければ Failed。
+    fn next(&self, limit: Duration, stop: &dyn Fn() -> bool) -> Result<Piece, NetError> {
+        let end = Instant::now() + limit;
+        loop {
+            if stop() {
+                return Err(NetError::Cancelled);
+            }
+            match self.rx.recv_timeout(POLL) {
+                Ok(Piece::Fail(why)) => return Err(NetError::Failed(why)),
+                Ok(p) => return Ok(p),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(NetError::Failed(tr("要求の途中で問題が起きました", "A problem occurred during the request").into()));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() >= end => {
+                    return Err(NetError::Failed(trf!(
+                        "{} 秒間何も届きません",
+                        "Nothing received for {} seconds",
+                        limit.as_secs()
+                    )));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
+    /// 応答の頭を待つ(つなぐ 30 秒 + 応答 120 秒の上限はエージェントが見る。名前解決には上限が無いので、少し長めに切る)。
+    fn head(&self, stop: &dyn Fn() -> bool) -> Result<Head, NetError> {
+        match self.next(Duration::from_secs(180), stop)? {
+            Piece::Head(h) => Ok(h),
+            _ => Err(NetError::Failed(tr("応答を読めません", "Cannot read the response").into())),
+        }
+    }
+
+    /// 本文をファイルへ書く。`limit` より多く届いたら Err(余分は書かない)。
+    fn copy_to(&self, mut file: File, limit: u64, account: &mut dyn FnMut(i64), stop: &dyn Fn() -> bool) -> Result<u64, NetError> {
+        let mut got = 0u64;
+        loop {
+            match self.next(STALL, stop)? {
+                Piece::Data(b) => {
+                    if got + b.len() as u64 > limit {
+                        return Err(NetError::Failed(trf!(
+                            "頼んだ大きさ ({limit} バイト) より多く届きました",
+                            "Received more than the requested size ({limit} bytes)"
+                        )));
+                    }
+                    file.write_all(&b).map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
+                    got += b.len() as u64;
+                    account(b.len() as i64);
+                }
+                _ => {
+                    file.flush().map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
+                    return Ok(got);
+                }
+            }
+        }
+    }
+}
+
+fn request_headers(opts: &ResumeOpts, range: Option<String>) -> Vec<(String, String)> {
+    let mut h: Vec<(String, String)> = range.map(|r| ("Range".to_string(), r)).into_iter().collect();
+    h.push(("Accept-Encoding".into(), "identity".into()));
+    h.extend(opts.headers.iter().cloned());
+    h
+}
+
 /// Range で `have` から 1 セグメントぶんを頼む。
 #[allow(clippy::too_many_arguments)]
 fn request_segment(
-    agent: &Agent,
+    agent: Agent,
     url: &str,
     part: &Path,
     have: u64,
@@ -206,22 +414,15 @@ fn request_segment(
 ) -> Result<Step, NetError> {
     // 呼ぶ側は have < total を保証している。セグメントの大きさが 0 でも 1 バイトずつは進む
     let end = have.saturating_add(opts.segment.max(1)).min(total) - 1;
-    let mut req = agent
-        .get(url)
-        .header("Range", &format!("bytes={have}-{end}"))
-        .header("Accept-Encoding", "identity");
-    for (k, v) in &opts.headers {
-        req = req.header(k, v);
-    }
-    let mut resp = req.call().map_err(|e| NetError::Failed(describe(&e)))?;
-    match resp.status().as_u16() {
+    let inc = Incoming::start(agent, url, request_headers(opts, Some(format!("bytes={have}-{end}"))))?;
+    let head = inc.head(stop)?;
+    match head.status {
         206 => {
             // Content-Range: bytes a-b/c の a が have と合うか
-            let start = resp
-                .headers()
-                .get("content-range")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.trim().strip_prefix("bytes "))
+            let start = head
+                .content_range
+                .as_deref()
+                .and_then(|s| s.strip_prefix("bytes "))
                 .and_then(|s| s.split('-').next())
                 .and_then(|s| s.trim().parse::<u64>().ok());
             if start != Some(have) {
@@ -236,7 +437,7 @@ fn request_segment(
                 .append(true)
                 .open(part)
                 .map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
-            let got = copy_body(resp.body_mut().as_reader(), file, account, stop)?;
+            let got = inc.copy_to(file, want, account, stop)?;
             if got != want {
                 return Err(NetError::Failed(trf!(
                     "途中で切れました ({got} / {want} バイト)",
@@ -265,20 +466,21 @@ fn request_whole(
         Some(t) => opts.segment_timeout.max(Duration::from_secs(60 + t / 20_000)),
         None => Duration::from_secs(3600),
     };
-    let agent = download_agent(budget);
-    let mut req = agent.get(url).header("Accept-Encoding", "identity");
-    for (k, v) in &opts.headers {
-        req = req.header(k, v);
+    let inc = Incoming::start(download_agent(budget), url, request_headers(opts, None))?;
+    let head = inc.head(stop)?;
+    if head.status != 200 {
+        return Err(NetError::Failed(format!("HTTP {}", head.status)));
     }
-    let mut resp = req.call().map_err(|e| NetError::Failed(describe(&e)))?;
-    let s = resp.status().as_u16();
-    if s != 200 {
-        return Err(NetError::Failed(format!("HTTP {s}")));
+    // 違うもの(ログイン画面の HTML など)が返ってきたなら、途中までのぶんを消す前にやめる
+    if let (Some(t), Some(l)) = (total, head.content_length)
+        && t != l
+    {
+        return Err(NetError::Failed(trf!("大きさが違います ({l} != {t})", "The size does not match ({l} != {t})")));
     }
     // 最初から書き直す
     let file = File::create(part).map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
     account(-(have as i64));
-    let got = copy_body(resp.body_mut().as_reader(), file, account, stop)?;
+    let got = inc.copy_to(file, total.unwrap_or(MAX_UNKNOWN), account, stop)?;
     if let Some(t) = total
         && got != t
     {
@@ -288,36 +490,4 @@ fn request_whole(
         )));
     }
     Ok(Step::Progress)
-}
-
-/// 本文をファイルへコピーする。1 MiB ずつ読み、そのたびに中止を見る。
-fn copy_body(
-    mut reader: impl Read,
-    mut file: File,
-    account: &mut dyn FnMut(i64),
-    stop: &dyn Fn() -> bool,
-) -> Result<u64, NetError> {
-    let mut buf = vec![0u8; CHUNK];
-    let mut got = 0u64;
-    loop {
-        if stop() {
-            let _ = file.flush();
-            return Err(NetError::Cancelled);
-        }
-        let n = match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => {
-                let _ = file.flush();
-                return Err(NetError::Failed(trf!("受信エラー ({e})", "Receive error ({e})")));
-            }
-        };
-        file.write_all(&buf[..n])
-            .map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
-        got += n as u64;
-        account(n as i64);
-    }
-    file.flush().map_err(|e| NetError::Failed(trf!("書き込めません ({e})", "Cannot write ({e})")))?;
-    Ok(got)
 }

@@ -17,7 +17,7 @@ use flate2::read::MultiGzDecoder;
 use rayon::prelude::*;
 use zahyou_wcs::{Card, CardValue};
 
-use crate::array::{ArraySource, ScaleKind, Scaling, py_tuple, reduce_to_2d};
+use crate::array::{ArraySource, ScaleKind, Scaling, check_memory, py_tuple, reduce_to_2d};
 use crate::tile;
 
 pub(crate) const BLOCK: u64 = 2880;
@@ -94,8 +94,15 @@ fn read_up_to(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
-/// gzip を丸ごと展開する(複数のメンバーも続けて)。メモリが足りなければ Err(abort しない)。
+/// gzip を展開した中身の上限(2^31 画素の float32 ぶん)。小さなファイルが際限なく膨らむのを止める
+const MAX_GUNZIP: usize = 8 << 30;
+
+/// gzip を丸ごと展開する(複数のメンバーも続けて)。メモリが足りないか、上限を超えたら Err(abort しない)。
 pub(crate) fn gunzip_all(f: File) -> Result<Vec<u8>, String> {
+    gunzip_limited(f, MAX_GUNZIP)
+}
+
+fn gunzip_limited(f: impl Read, limit: usize) -> Result<Vec<u8>, String> {
     let mut d = MultiGzDecoder::new(BufReader::new(f));
     let mut out: Vec<u8> = Vec::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -106,6 +113,13 @@ pub(crate) fn gunzip_all(f: File) -> Result<Vec<u8>, String> {
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(zahyou_i18n::trf!("gzip を展開できません: {e}", "Cannot decompress gzip: {e}")),
         };
+        if out.len() + n > limit {
+            return Err(tr("gzip を展開した中身が大きすぎます", "Decompressed gzip data is too large").to_string());
+        }
+        if out.len() + n > out.capacity() {
+            // 伸ばすぶん(2 倍)のほかに、ほかの処理が使うぶんも残っているか
+            check_memory(2 * out.capacity() as u128 + (256 << 20))?;
+        }
         out.try_reserve(n).map_err(|_| tr("gzip を展開した中身が大きすぎてメモリに載りません", "Decompressed gzip data is too large to fit in memory").to_string())?;
         out.extend_from_slice(&buf[..n]);
     }
@@ -457,7 +471,7 @@ fn pick_hdu(hdus: &[Hdu]) -> Option<usize> {
         if ax.len() < 2 {
             continue;
         }
-        let size: u128 = ax.iter().map(|&a| a as u128).product();
+        let size = ax.iter().fold(1u128, |n, &a| n.saturating_mul(a as u128));
         if best.is_none_or(|(_, b)| size > b) {
             best = Some((i, size));
         }
@@ -653,8 +667,11 @@ pub(crate) fn load_fits(path: &Path) -> Result<FitsImage, String> {
             let mut shape = axes(cards, "NAXIS")?;
             shape.reverse(); // numpy の順(最後の軸が NAXIS1)
             let sc = scaling_of(cards, bitpix, false)?;
-            // 画像 HDU は PCOUNT = 0・GCOUNT = 1 なので、走査で求めた大きさがそのまま画素の分
-            let need = hdu.data_len;
+            // 画像 HDU は PCOUNT = 0・GCOUNT = 1 なので、走査で求めた大きさがそのまま画素の分。
+            // GCOUNT = 0 のように食い違うヘッダーもあるので、軸の積からも求めて大きいほうで確かめる
+            let pixels = shape.iter().fold(1u128, |n, &a| n.saturating_mul(a as u128));
+            let bytes = pixels.saturating_mul(u128::from(bitpix.unsigned_abs() / 8));
+            let need = hdu.data_len.max(u64::try_from(bytes).unwrap_or(u64::MAX));
             if hdu.data_start.saturating_add(need) > src.len() {
                 return Err(zahyou_i18n::trf!(
                     "FITS のデータが途中で切れています (HDU[{}] に {need} バイト要るところ、{} バイトしかありません)",

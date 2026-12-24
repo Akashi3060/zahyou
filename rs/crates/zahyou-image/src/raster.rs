@@ -18,14 +18,17 @@ use image::codecs::png::PngDecoder;
 use image::{DynamicImage, ImageDecoder};
 use rayon::prelude::*;
 use tiff::ColorType as TiffColor;
-use tiff::decoder::{Decoder as TiffDecoder, DecodingResult, Limits as TiffLimits};
+use tiff::decoder::{ChunkType, Decoder as TiffDecoder, DecodingResult, Limits as TiffLimits};
 use tiff::tags::Tag;
 
-use crate::array::{MemArray, Scaling, Typed, reduce_to_2d};
+use crate::array::{MemArray, Scaling, Typed, check_memory, pixel_count, reduce_to_2d};
 use crate::jpeg;
 
 /// 画像が使ってよいメモリの上限(バイト)
 const MAX_ALLOC: u64 = 4 << 30;
+/// PNG の画素のほかのもの(色のプロファイルなど)が使ってよいメモリの上限(バイト)。小さく圧縮されていても
+/// 展開すると際限なく膨らみうるので、画素とは別に小さく抑える
+const MAX_PNG_META: u64 = 256 << 20;
 
 /// Pillow の画像の中身。
 enum Pix {
@@ -199,10 +202,24 @@ fn image_limits() -> image::Limits {
     l
 }
 
+/// 復号する前に、幅・高さ・要るメモリを確かめる(image の `from_decoder` は、ヘッダーの数字のまま確保して、
+/// 足りないとプロセスごと終わる)。画素の復号のほかに、RGB や輝度にするぶんとして同じ大きさをもう 1 つ見込む
+fn check_decoder(dec: &impl ImageDecoder) -> Result<(), String> {
+    let (w, h) = dec.dimensions();
+    pixel_count(&[h as usize, w as usize])?;
+    let n = dec.total_bytes();
+    if n > MAX_ALLOC {
+        return Err(zahyou_i18n::trf!("画像が大きすぎます ({w} × {h} 画素)", "Image is too large ({w} × {h} pixels)"));
+    }
+    check_memory(2 * u128::from(n))
+}
+
 fn load_png(bytes: &[u8]) -> Result<(Pil, u8), String> {
     let mode = png_mode(bytes)?;
-    let mut dec = PngDecoder::new(Cursor::new(bytes)).map_err(err)?;
-    dec.set_limits(image_limits()).map_err(err)?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_PNG_META);
+    let mut dec = PngDecoder::with_limits(Cursor::new(bytes), limits).map_err(err)?;
+    check_decoder(&dec)?;
     let orient = dec.orientation().map(|o| o.to_exif()).unwrap_or(1);
     let (w, h) = dec.dimensions();
     let img = DynamicImage::from_decoder(dec).map_err(err)?;
@@ -238,11 +255,12 @@ fn load_jpeg(bytes: &[u8]) -> Result<(Pil, u8), String> {
             };
             return Ok((Pil { w: j.w, h: j.h, mode: mode.to_string(), pix }, orient));
         }
-        Err(e) if e.starts_with(jpeg::truncated()) => return Err(e),
+        Err(e) if e.starts_with(jpeg::truncated()) || e.starts_with(jpeg::too_large()) => return Err(e),
         Err(_) => {}
     }
     let mut dec = JpegDecoder::new(Cursor::new(bytes)).map_err(err)?;
     dec.set_limits(image_limits()).map_err(err)?;
+    check_decoder(&dec)?;
     let orient = dec.orientation().map(|o| o.to_exif()).unwrap_or(1);
     let (w, h) = dec.dimensions();
     let img = DynamicImage::from_decoder(dec).map_err(err)?;
@@ -267,6 +285,40 @@ fn cmyk_to_rgb(c: u8, m: u8, y: u8, k: u8) -> [u8; 3] {
     [f(c), f(m), f(y)]
 }
 
+/// 復号する前に、TIFF のタグの数字を確かめる(tiff クレートは、タイルの幅から決まる 1 行ぶんの領域を上限を見ずに
+/// 確保する。タイルの余白も 1 行ずつ展開して捨てるので、大きすぎるタイルは終わらない)
+fn check_tiff(dec: &mut TiffDecoder<Cursor<&[u8]>>, w: usize, h: usize, file_len: usize) -> Result<(), String> {
+    let n = pixel_count(&[h, w])?;
+    let bad = || tr("TIFF のタイルかストリップの設定が不正です", "Invalid TIFF tile or strip settings").to_string();
+    let samples = dec.find_tag_unsigned::<u32>(Tag::SamplesPerPixel).ok().flatten().unwrap_or(1).max(1) as u128;
+    let bits = dec.find_tag_unsigned_vec::<u32>(Tag::BitsPerSample).ok().flatten();
+    let bits = bits.and_then(|v| v.into_iter().max()).unwrap_or(1).max(1) as u128;
+    let bytes = |pixels: u128| pixels.saturating_mul(samples).saturating_mul(bits).div_ceil(8);
+    let (cw, ch) = dec.chunk_dimensions();
+    let (cw, ch) = (cw as u128, (ch as u128).min(if dec.get_chunk_type() == ChunkType::Strip { h as u128 } else { u128::MAX }));
+    if cw == 0 || ch == 0 || bytes(cw) > MAX_ALLOC as u128 / 16 {
+        return Err(bad());
+    }
+    // 余白まで入れた画素の数。ふつうは画像の 1〜数倍
+    let chunks = (w as u128).div_ceil(cw) * (h as u128).div_ceil(ch);
+    if chunks * cw * ch > 4 * n as u128 + (1 << 28) {
+        return Err(bad());
+    }
+    // 同じ所を何度も指すファイルを、くり返し展開しない
+    for tag in [Tag::StripByteCounts, Tag::TileByteCounts] {
+        if let Ok(Some(v)) = dec.find_tag_unsigned_vec::<u64>(tag)
+            && v.iter().fold(0u128, |a, &b| a + u128::from(b)) > 4 * file_len as u128 + (1 << 28)
+        {
+            return Err(bad());
+        }
+    }
+    // 復号した画素と、RGB や 1 バイトに直したもの(1 bit は 8 倍になる)
+    if bytes(n as u128) > MAX_ALLOC as u128 {
+        return Err(zahyou_i18n::trf!("画像が大きすぎます ({w} × {h} 画素)", "Image is too large ({w} × {h} pixels)"));
+    }
+    check_memory(2 * bytes(n as u128) + n as u128 * 4)
+}
+
 fn load_tiff(bytes: &[u8]) -> Result<(Pil, u8), String> {
     let big_endian = bytes.starts_with(b"MM");
     let mut limits = TiffLimits::default();
@@ -279,6 +331,7 @@ fn load_tiff(bytes: &[u8]) -> Result<(Pil, u8), String> {
     let orient = dec.find_tag_unsigned::<u16>(Tag::Orientation).ok().flatten().unwrap_or(1).min(255) as u8;
     let colormap = if matches!(ct, TiffColor::Palette(_)) { dec.get_tag_u32_vec(Tag::ColorMap).ok() } else { None };
     let n = w.checked_mul(h).ok_or(tr("TIFF が大きすぎます", "TIFF is too large"))?;
+    check_tiff(&mut dec, w, h, bytes.len())?;
     let res = dec.read_image().map_err(err)?;
     let bad = || zahyou_i18n::trf!("対応していない TIFF です ({ct:?})", "Unsupported TIFF ({ct:?})");
     let (mode, pix): (String, Pix) = match (ct, res) {
@@ -349,18 +402,34 @@ fn load_tiff(bytes: &[u8]) -> Result<(Pil, u8), String> {
 
 // ------------------------------------------------------------- 本体 ---
 
+/// 画像の形式
+pub(crate) enum Format {
+    Png,
+    Jpeg,
+    Tiff,
+}
+
+/// 先頭の数バイトから形式を決める(8 バイトあれば足りる)。どれでもなければ Err
+pub(crate) fn sniff(head: &[u8]) -> Result<Format, String> {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok(Format::Png)
+    } else if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Ok(Format::Jpeg)
+    } else if head.starts_with(b"II*\0") || head.starts_with(b"MM\0*") {
+        Ok(Format::Tiff)
+    } else if head.starts_with(b"SIMPLE") {
+        Err(tr("FITS の中身です (PNG・JPEG・TIFF ではありません)", "This is FITS data (not PNG, JPEG or TIFF)").into())
+    } else {
+        Err(tr("PNG・JPEG・TIFF のどれでもありません", "Not PNG, JPEG or TIFF").into())
+    }
+}
+
 /// 中身から画像の形式を決めて読む(Pillow と同じく拡張子は見ない)。FITS の中身なら Err(FITS として読む)。
 pub(crate) fn load_raster(bytes: &[u8]) -> Result<RasterImage, String> {
-    let (pil, orient) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        load_png(bytes)?
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        load_jpeg(bytes)?
-    } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
-        load_tiff(bytes)?
-    } else if bytes.starts_with(b"SIMPLE") {
-        return Err(tr("FITS の中身です (PNG・JPEG・TIFF ではありません)", "This is FITS data (not PNG, JPEG or TIFF)").into());
-    } else {
-        return Err(tr("PNG・JPEG・TIFF のどれでもありません", "Not PNG, JPEG or TIFF").into());
+    let (pil, orient) = match sniff(bytes)? {
+        Format::Png => load_png(bytes)?,
+        Format::Jpeg => load_jpeg(bytes)?,
+        Format::Tiff => load_tiff(bytes)?,
     };
     let pil = pil.apply_orientation(orient);
     let mut notes = vec![format!("None ({}, {}) mode={}", pil.w, pil.h, pil.mode)];

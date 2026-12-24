@@ -267,15 +267,15 @@ pub fn bench_with(images: &[(String, PathBuf)], repeat: usize, out_json: Option<
     for (label, path) in images {
         match bench_image(label, path, repeat.max(1)) {
             Ok(r) => results.push(r),
-            Err(e) => eprintln!("{label}: {e}"),
+            Err(e) => crate::say_err(&format!("{label}: {e}")),
         }
     }
     let text = bench_text(&results);
-    println!("{text}");
+    crate::say_out(&text);
     if let Some(p) = out_json
         && let Err(e) = std::fs::write(p, bench_json(&results))
     {
-        eprintln!("{}", trf!("結果を書けませんでした: {}: {e}", "Could not write the result: {}: {e}", p.display()));
+        crate::say_err(&trf!("結果を書けませんでした: {}: {e}", "Could not write the result: {}: {e}", p.display()));
         return 1;
     }
     if results.is_empty() { 1 } else { 0 }

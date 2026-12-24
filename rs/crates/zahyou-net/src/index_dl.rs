@@ -503,7 +503,7 @@ pub fn remote_sizes_urls(jobs: &[(String, String)], workers: usize, stop: &dyn F
     for _ in 0..workers.max(1).min(n.max(1)) {
         let (urls, next, abort, tx) = (urls.clone(), next.clone(), abort.clone(), tx.clone());
         // 中止したら待たずに戻れるよう、終わりを待たないスレッドにする(残りは HEAD の上限 60 秒で終わる)
-        std::thread::spawn(move || {
+        let spawned = std::thread::Builder::new().name("head".into()).spawn(move || {
             let agent = http::agent(Duration::from_secs(60), true);
             loop {
                 if abort.load(Ordering::Relaxed) {
@@ -519,6 +519,9 @@ pub fn remote_sizes_urls(jobs: &[(String, String)], workers: usize, stop: &dyn F
                 }
             }
         });
+        if spawned.is_err() {
+            break; // スレッドを作れない(リソース不足)。作れたぶんだけで進める
+        }
     }
     drop(tx);
     let mut got: Vec<Option<Option<u64>>> = vec![None; n];
@@ -611,6 +614,16 @@ pub fn fetch_index_with(
             done_file = got > 0;
         }
         let want = sizes.get(name).copied().flatten();
+        // 大きさは違うが、手元のものが正しく読めるファイルなら、そのまま使う(ログイン画面などの違う応答で大きさを
+        // 取り違えて、解析に使えているファイルを失わない)。途中で切れたファイルは検査に通らない
+        if done_file && want.is_some_and(|w| w != got) && check_index_file(&path, opts.validate).is_ok() {
+            log(&trf!(
+                "    {name}: サーバーのファイルと大きさが違いますが、手元のファイルは正しく読めるので、そのまま使います",
+                "    {name}: the size differs from the server's file, but the local file is valid, so it is kept"
+            ));
+            res.already += 1;
+            continue;
+        }
         let Some(want) = want else {
             // 大きさを聞けなかった。あるなら完成しているとみなす
             if done_file {
@@ -668,7 +681,9 @@ pub fn fetch_index_with(
         done.set((done.get() + n).max(0));
         progress(done.get() as u64, total);
     };
-    let head_agent = http::agent(Duration::from_secs(60), true);
+    let head_agent = http::agent(Duration::from_secs(20), true);
+    // 大きさを聞けなかったファイルが続いた数。サーバーが応答しないときに、何百本も 1 本ずつ待ち続けない
+    let mut no_answer = 0;
     let n_todo = todo.len();
     for (i, (name, url, want)) in todo.into_iter().enumerate() {
         if stop() {
@@ -677,7 +692,41 @@ pub fn fetch_index_with(
             return res;
         }
         let path = dest_dir.join(&name);
-        match download_one(&url, &path, want, &head_agent, opts, &mut account, stop, log) {
+        let want = match want {
+            Some(w) => Some(w),
+            None if no_answer >= MAX_NO_ANSWER => {
+                res.failed.push(name);
+                continue;
+            }
+            None => {
+                let (agent, u) = (head_agent.clone(), url.clone());
+                match http::run_stoppable(stop, move |_| http::head_size(&agent, &u)) {
+                    Ok(t) => {
+                        no_answer = 0;
+                        Some(t)
+                    }
+                    Err(NetError::Cancelled) => {
+                        log(tr("  中止しました。", "  Stopped."));
+                        res.cancelled = true;
+                        return res;
+                    }
+                    Err(NetError::Failed(e)) => {
+                        log(&trf!("    {name}: 大きさを取れません ({e})", "    {name}: cannot get the size ({e})"));
+                        no_answer += 1;
+                        if no_answer == MAX_NO_ANSWER {
+                            log(tr(
+                                "    サーバーが応答しないので、残りの大きさの分からないファイルはやめます。",
+                                "    The server is not responding, so the remaining files of unknown size are skipped.",
+                            ));
+                        }
+                        res.failed.push(name);
+                        continue;
+                    }
+                }
+            }
+        };
+        let Some(want) = want else { continue };
+        match download_one(&url, &path, want, opts, &mut account, stop, log) {
             Ok(true) => {
                 res.done += 1;
                 let sz = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -696,6 +745,9 @@ pub fn fetch_index_with(
     res
 }
 
+/// 大きさを聞けないファイルがこれだけ続いたら、残りの大きさの分からないファイルはやめる
+const MAX_NO_ANSWER: u32 = 3;
+
 fn part_path(path: &Path) -> PathBuf {
     let mut s = path.as_os_str().to_os_string();
     s.push(".part");
@@ -707,8 +759,7 @@ fn part_path(path: &Path) -> PathBuf {
 fn download_one(
     url: &str,
     path: &Path,
-    known: Option<u64>,
-    head_agent: &ureq::Agent,
+    total: u64,
     opts: &FetchOptions,
     account: &mut dyn FnMut(i64),
     stop: &dyn Fn() -> bool,
@@ -716,16 +767,6 @@ fn download_one(
 ) -> Result<bool, NetError> {
     let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let part = part_path(path);
-    let total = match known {
-        Some(t) => t,
-        None => match http::head_size(head_agent, url) {
-            Ok(t) => t,
-            Err(e) => {
-                log(&trf!("    {name}: 大きさを取れません ({e})", "    {name}: cannot get the size ({e})"));
-                return Ok(false);
-            }
-        },
-    };
     if path.exists() {
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         if size == total {

@@ -8,6 +8,8 @@
 //! - settings.rs   gui.json(v6 と同じキー)
 //! - theme.rs / style.rs / fonts.rs / widgets.rs   見た目
 //! - worker.rs     重い処理のワーカー(busy・mpsc・中止・panic の受け止め)
+//! - errors.rs     思わぬエラー(panic)と GPU のエラーの記録(errors.log)
+//! - exercise.rs   画面を自動で操作して異常を探す(開発用の --exercise)
 //! - shot.rs / gui_selftest.rs / cli.rs   画面の撮影・自己診断・画面を出さない入口
 
 pub mod app;
@@ -15,6 +17,8 @@ pub mod bench_ui;
 pub mod bridge;
 pub mod cli;
 pub mod env_tab;
+pub mod errors;
+pub mod exercise;
 pub mod figure;
 pub mod fonts;
 pub mod gui_selftest;

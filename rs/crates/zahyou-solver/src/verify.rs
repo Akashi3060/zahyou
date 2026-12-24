@@ -147,10 +147,18 @@ pub(crate) struct Refs {
 
 /// 参照星の並びの最初の大きさ(検証の円錐には数百個の星が入るので、伸びるたびの取り直しを減らす)。
 const REFS_CAP: usize = 256;
+/// 1 つの仮説の検証で集める参照星の数の上限。ふつうは数百〜数千個。極端に細長い画像で偽の星が固まっていると、
+/// 円錐が天球の広い範囲になり、スレッドの数だけ同時に何百万個も集めてしまうので、そういう仮説は捨てる
+const REFS_MAX: usize = 1_000_000;
 
 impl Refs {
     fn with_capacity(n: usize) -> Refs {
         Refs { fid: Vec::with_capacity(n), sid: Vec::with_capacity(n), xyz: Vec::with_capacity(n), sweep: Vec::with_capacity(n) }
+    }
+
+    /// 多すぎて途中でやめた並びか
+    pub fn too_many(&self) -> bool {
+        self.sid.len() > REFS_MAX
     }
 
     /// start から後ろ(1 つのタイルの分)を、星の番号の昇順に並べる(4 本とも同じ並べ方で)。
@@ -179,6 +187,7 @@ impl Refs {
 /// 星の単位ベクトルは、円錐の判定に使った値をそのまま受け取る(star_xyz で引き直さない。同じ整数から同じ式で作るので
 /// ビットまで同じ)。集まる星・順・値は、stars_in_cone の番号ごとに star_xyz と sweep を引いていた形と同じ
 /// (テスト series_cone_matches_reference)。
+/// `REFS_MAX` を超えたらそこでやめる(呼ぶ側は `too_many` で見分ける)。
 pub(crate) fn series_cone(sc: &SeriesCtx, c: Vec3, r: f64) -> Result<Refs, Abort> {
     let mut out = Refs::with_capacity(REFS_CAP);
     for_tiles(sc, c, r, |fid, data| {
@@ -193,7 +202,7 @@ pub(crate) fn series_cone(sc: &SeriesCtx, c: Vec3, r: f64) -> Result<Refs, Abort
             }
         });
         out.sort_tail(start);
-        Ok(false)
+        Ok(out.sid.len() > REFS_MAX)
     })?;
     Ok(out)
 }
@@ -499,6 +508,9 @@ pub(crate) fn verify_one(
             };
             let radius = field.half_diag * h.scale * 1.05 / ARCSEC_PER_RAD;
             owned = series_cone(sc, cen, radius)?;
+            if owned.too_many() {
+                return Ok(VerifyOut::rejected(false));
+            }
             &owned
         }
     };

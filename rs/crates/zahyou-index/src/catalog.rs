@@ -43,10 +43,18 @@ impl Catalog {
                 return cat;
             }
         };
-        let mut names: Vec<String> = rd
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
-            .filter(|n| match_index_name(n).is_some())
-            .collect();
+        let mut names: Vec<String> = Vec::new();
+        for e in rd {
+            match e {
+                Ok(e) => names.extend(e.file_name().into_string().ok().filter(|n| match_index_name(n).is_some())),
+                // 途中で読めなくなった(ドライブを外したなど)。Windows では、このあと何度読んでも同じ Err が返って
+                // 終わらないので、読み飛ばさずにここでやめる
+                Err(e) => {
+                    cat.problems.push((index_dir.clone(), trf!("読めません({e})", "Cannot read ({e})")));
+                    break;
+                }
+            }
+        }
         names.sort();
         let checked: Vec<(PathBuf, Option<Result<IndexFile, String>>)> = names
             .par_iter()

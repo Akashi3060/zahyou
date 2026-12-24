@@ -628,6 +628,16 @@ pub fn download_update_opts(
             return Err(NetError::Failed(m));
         }
         log(&trf!("  SHA256 一致: {}…", "  SHA256 matches: {}…", &h[..16]));
+    } else if total == 0 {
+        // 大きさも SHA256 も分からないもの(ログイン画面の HTML など)に入れ替えない
+        let m = tr(
+            "ダウンロードしたものが正しいか確かめられません (大きさも SHA256 も分かりません)。捨てます。",
+            "Cannot verify the downloaded file (neither its size nor SHA256 is known). Discarding it.",
+        )
+        .to_string();
+        log(&m);
+        remove();
+        return Err(NetError::Failed(m));
     }
     Ok(dest)
 }
@@ -637,7 +647,7 @@ pub fn download_update_opts(
 pub struct ApplyOutcome {
     /// 退避した古い exe(次の起動で [`cleanup_old_versions`] が消す)
     pub old: PathBuf,
-    /// 起動し直した新しいプロセスの ID(起動しなかった・できなかったときは None)
+    /// 起動し直した新しいプロセスの ID(起動を頼まなかったときは None。起動できなければ前のものに戻して Err)
     pub relaunched: Option<u32>,
 }
 
@@ -689,10 +699,23 @@ pub fn apply_update(current_exe: &Path, new_file: &Path, relaunch: Option<&[OsSt
     if let Some(args) = relaunch {
         match std::process::Command::new(current_exe).args(args).spawn() {
             Ok(child) => relaunched = Some(child.id()),
-            Err(e) => log(&trf!(
-                "入れ替えましたが、起動し直せませんでした ({e})。手で起動してください。",
-                "The app was replaced but could not be restarted ({e}). Please start it manually."
-            )),
+            Err(e) => {
+                // 新しいものが起動できない(壊れている・セキュリティソフトに止められた)。前のものに戻して、そのまま使えるようにする
+                let back = std::fs::rename(current_exe, new_file).and_then(|_| std::fs::rename(&old, current_exe));
+                let m = match back {
+                    Ok(()) => trf!(
+                        "新しいバージョンを起動できませんでした ({e})。今のバージョンに戻しました。",
+                        "The new version could not be started ({e}). The current version was restored."
+                    ),
+                    Err(e2) => trf!(
+                        "新しいバージョンを起動できませんでした ({e})。今のバージョンは {} に残っています ({e2})。",
+                        "The new version could not be started ({e}). The current version remains at {} ({e2}).",
+                        old.display()
+                    ),
+                };
+                log(&m);
+                return Err(NetError::Failed(m));
+            }
         }
     }
     Ok(ApplyOutcome { old, relaunched })
@@ -713,7 +736,7 @@ pub fn cleanup_old_versions(current_exe: &Path, wait: Duration) -> Vec<PathBuf> 
     let list = |dir: &Path| -> Vec<PathBuf> {
         std::fs::read_dir(dir)
             .map(|rd| {
-                rd.filter_map(|e| e.ok())
+                rd.map_while(Result::ok)
                     .map(|e| e.path())
                     .filter(|p| {
                         let n = p.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();

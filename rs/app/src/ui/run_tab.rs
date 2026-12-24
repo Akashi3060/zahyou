@@ -88,7 +88,7 @@ impl ZahyouApp {
                     self.request(Action::ChooseImage);
                 }
                 self.placed.push(Placed { name: "参照...".into(), rect: b.rect, frame: self.window_rect });
-                ui.add(TextEdit::singleline(&mut self.s.image).font(fonts::path(pt(10.0))).desired_width(ui.available_width()));
+                ui.add(TextEdit::singleline(&mut self.s.image).char_limit(super::settings::MAX_PATH_CHARS).font(fonts::path(pt(10.0))).desired_width(ui.available_width()));
             });
         });
         let _ = top;
@@ -154,15 +154,15 @@ impl ZahyouApp {
         // --- 目標 ---
         let (_, r1) = widgets::group(ui, th, tr("目標", "Target"), |ui| {
             ui.radio_value(&mut self.s.mode, Mode::StarName, tr("天体名で指定", "By star name"));
-            ui.add_enabled(self.s.mode == Mode::StarName, TextEdit::singleline(&mut self.s.name).desired_width(f32::INFINITY));
+            ui.add_enabled(self.s.mode == Mode::StarName, TextEdit::singleline(&mut self.s.name).char_limit(200).desired_width(f32::INFINITY));
             ui.add_space(6.0);
             ui.radio_value(&mut self.s.mode, Mode::Coords, tr("赤経・赤緯で指定", "By RA / Dec"));
             egui::Grid::new("radec").num_columns(2).spacing([8.0, 3.0]).show(ui, |ui| {
                 ui.label("RA");
-                ui.add_enabled(self.s.mode == Mode::Coords, TextEdit::singleline(&mut self.s.ra).desired_width(f32::INFINITY));
+                ui.add_enabled(self.s.mode == Mode::Coords, TextEdit::singleline(&mut self.s.ra).char_limit(100).desired_width(f32::INFINITY));
                 ui.end_row();
                 ui.label("Dec");
-                ui.add_enabled(self.s.mode == Mode::Coords, TextEdit::singleline(&mut self.s.dec).desired_width(f32::INFINITY));
+                ui.add_enabled(self.s.mode == Mode::Coords, TextEdit::singleline(&mut self.s.dec).char_limit(100).desired_width(f32::INFINITY));
                 ui.end_row();
             });
             ui.add_space(6.0);
@@ -174,7 +174,7 @@ impl ZahyouApp {
         let (_, r2) = widgets::group(ui, th, tr("望遠鏡", "Telescope"), |ui| {
             ui.horizontal(|ui| {
                 ui.label(tr("焦点距離 [mm]", "Focal length [mm]"));
-                ui.add(TextEdit::singleline(&mut self.s.focal).desired_width(80.0));
+                ui.add(TextEdit::singleline(&mut self.s.focal).char_limit(32).desired_width(80.0));
             });
             ui.add_space(4.0);
             wrap_note(ui, tr("空欄でも解けます。入れるとオフラインが速く確実に。", "It also solves with this blank. Filling it in makes offline faster and more reliable."));
@@ -196,7 +196,7 @@ impl ZahyouApp {
                 rects.push(("方法".to_string(), cb.response.rect));
                 ui.end_row();
                 ui.label(tr("探索半径 [°]", "Search radius [°]"));
-                let e = ui.add(TextEdit::singleline(&mut self.s.radius).desired_width(64.0));
+                let e = ui.add(TextEdit::singleline(&mut self.s.radius).char_limit(32).desired_width(64.0));
                 rects.push(("探索半径".to_string(), e.rect));
                 ui.end_row();
             });
@@ -214,11 +214,11 @@ impl ZahyouApp {
             ui.label(tr("打ち切り [秒]", "Time limit [s]"));
             ui.horizontal(|ui| {
                 ui.label(tr("オンライン", "Online"));
-                let e = ui.add(TextEdit::singleline(&mut self.s.t_online).desired_width(52.0));
+                let e = ui.add(TextEdit::singleline(&mut self.s.t_online).char_limit(32).desired_width(52.0));
                 rects.push(("オンライン".to_string(), e.rect));
                 ui.add_space(12.0);
                 ui.label(tr("オフライン", "Offline"));
-                let e = ui.add(TextEdit::singleline(&mut self.s.t_offline).desired_width(52.0));
+                let e = ui.add(TextEdit::singleline(&mut self.s.t_offline).char_limit(32).desired_width(52.0));
                 rects.push(("オフライン".to_string(), e.rect));
             });
             // --- API キー(オンライン解析)。既定は伏せ字、「表示」で見える。「元に戻す」で作者の既定のキーへ ---
@@ -238,7 +238,7 @@ impl ZahyouApp {
                     let c = ui.checkbox(&mut self.show_api_key, tr("表示", "Show"));
                     rects.push(("表示".to_string(), c.rect));
                     let e = ui.add(
-                        TextEdit::singleline(self.s.api_key.edit())
+                        TextEdit::singleline(self.s.api_key.edit()).char_limit(200)
                             .id_salt(API_KEY_FIELD_ID)
                             .password(!self.show_api_key)
                             .hint_text(tr("空 (問い合わせない)", "Empty (no online query)"))
@@ -332,7 +332,7 @@ mod tests {
             Default::default()
         };
         crate::ui::style::apply(&ctx);
-        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true };
+        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
         let app = ZahyouApp::new(&ctx, report, opts);
         (ctx, app)
     }

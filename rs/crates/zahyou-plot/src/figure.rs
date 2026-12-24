@@ -554,6 +554,15 @@ fn draw_markers(
 }
 
 /// 伸張した画像・格子・目盛りを作る(2 つの図で共通の部分)。
+/// 図 1 枚を作るときに、画素 1 つあたりに使うメモリーの見積もり [byte](伸張の範囲の計算・画素の色・画面用の縮小画像)。
+/// 1 億画素の画像で測ると、図を作るのに 8〜12、画面用の縮小画像に 5.3
+const FIGURE_BYTES_PER_PIXEL: u128 = 20;
+
+/// 図 1 枚を作るのに使うメモリーを、始める前に確かめる(確保に失敗するとプロセスごと終わるため)
+pub(crate) fn check_figure_memory(pixels: usize) -> Result<(), PlotError> {
+    zahyou_image::check_memory(pixels as u128 * FIGURE_BYTES_PER_PIXEL).map_err(PlotError::Memory)
+}
+
 fn base_figure(kind: FigureKind, img: &Image2D, wcs: &Wcs, flip_y: bool, title: String) -> Figure {
     // 北が上の図は Python では float64 の配列(reproject の結果)なので、パーセント点を float64 の式で
     let norm = if kind == FigureKind::NorthUp { compute_norm_f64(&img.data) } else { compute_norm(&img.data) };
@@ -603,6 +612,7 @@ pub fn figure_original(
     mark_sources: bool,
 ) -> Result<Figure, PlotError> {
     check_image(img)?;
+    check_figure_memory(img.data.len())?;
     let mut fig = base_figure(FigureKind::Original, img, wcs, flip_y, title_original(target));
     if mark_sources {
         let color = named::LIME.alpha(style::SOURCE_ALPHA);

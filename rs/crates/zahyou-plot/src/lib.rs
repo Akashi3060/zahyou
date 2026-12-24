@@ -52,6 +52,8 @@ pub enum PlotError {
     BadWcs(String),
     /// 北が上の図が大きくなりすぎる(壊れた WCS)
     TooLarge { width: f64, height: f64 },
+    /// メモリーが足りない
+    Memory(String),
     /// フォントが読めない
     Font(String),
     /// PNG を作れない・書けない
@@ -62,6 +64,7 @@ impl fmt::Display for PlotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PlotError::EmptyImage => f.write_str(zahyou_i18n::tr("画像が空です", "The image is empty")),
+            PlotError::Memory(s) => f.write_str(s),
             PlotError::BadImage(s) => {
                 write!(f, "{}", zahyou_i18n::trf!("画像が壊れています: {s}", "The image is corrupt: {s}"))
             }
