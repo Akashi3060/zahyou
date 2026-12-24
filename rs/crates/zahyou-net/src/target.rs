@@ -16,6 +16,7 @@ use crate::cache::{self, CachedTarget};
 use crate::gaia_local::{self, LocalCatalog};
 use crate::http;
 use crate::pyfmt::py_quote;
+use crate::NetError;
 use crate::star_names::{self, NamedStar};
 use std::path::Path;
 use zahyou_i18n::{tr, trf};
@@ -216,7 +217,7 @@ pub fn parse_vizier_tsv(text: &str) -> Result<Vec<GaiaRow>, String> {
         let f: Vec<&str> = l.split('\t').map(|c| c.trim()).collect();
         let num = |i: usize| f.get(i).and_then(|s| s.parse::<f64>().ok());
         let (Some(ra), Some(dec)) = (num(ira), num(idec)) else {
-            return Err(trf!("VizieR の行を読めません: {l}", "Cannot read a VizieR row: {l}"));
+            return Err(trf!("VizieR の行を読めません: {}", "Cannot read a VizieR row: {}", http::brief(l)));
         };
         rows.push(GaiaRow { ra, dec, gmag: ig.and_then(num) });
     }
@@ -300,14 +301,17 @@ pub fn resolve_target(name: &str, online: bool, cache_file: &Path, log: &dyn Fn(
 }
 
 /// [`resolve_target`] に、ローカルのクロスマッチ表のパスを渡せるもの。`local` のファイルが無ければ [`resolve_target`] と同じ。
+///
+/// `stop` が真になったら、応答を待っている途中でもやめて Err を返す。
 pub fn resolve_target_local(
     name: &str,
     online: bool,
     cache_file: &Path,
     local: Option<&Path>,
     log: &dyn Fn(&str),
+    stop: &dyn Fn() -> bool,
 ) -> Result<Resolved, String> {
-    resolve_target_with(name, online, cache_file, local, &SESAME_URLS, &VIZIER_URLS, log)
+    resolve_target_stoppable(name, online, cache_file, local, &SESAME_URLS, &VIZIER_URLS, log, stop)
 }
 
 /// ローカルのクロスマッチ表を開く。ファイルが無ければ黙って None、壊れていればログに書いて None。
@@ -335,6 +339,22 @@ pub fn resolve_target_with(
     vizier: &[&str],
     log: &dyn Fn(&str),
 ) -> Result<Resolved, String> {
+    resolve_target_stoppable(name, online, cache_file, local, sesame, vizier, log, &|| false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_target_stoppable(
+    name: &str,
+    online: bool,
+    cache_file: &Path,
+    local: Option<&Path>,
+    sesame: &[&str],
+    vizier: &[&str],
+    log: &dyn Fn(&str),
+    stop: &dyn Fn() -> bool,
+) -> Result<Resolved, String> {
+    let stopped = || tr("中止しました", "Stopped").to_string();
+    let owned = |urls: &[&str]| -> Vec<String> { urls.iter().map(|s| s.to_string()).collect() };
     let cached = || cache::lookup_target(&cache::load_cache_at(cache_file), name);
     let from_cache = |hit: CachedTarget| Resolved {
         ra: hit.ra,
@@ -436,9 +456,12 @@ pub fn resolve_target_with(
     }
 
     log(&trf!("\n'{query}' の座標を調べています...", "\nLooking up the coordinates of '{query}'..."));
-    let (sra, sdec) = match sesame_lookup(&query, sesame) {
+    let (q, urls) = (query.clone(), owned(sesame));
+    let found = http::run_stoppable(stop, move |_| sesame_lookup(&q, &urls.iter().map(|s| s.as_str()).collect::<Vec<_>>()));
+    let (sra, sdec) = match found {
         Ok(c) => c,
-        Err(e) => {
+        Err(NetError::Cancelled) => return Err(stopped()),
+        Err(NetError::Failed(e)) => {
             log(&trf!("  ❌ 名前を解決できませんでした: {e}", "  ❌ Could not resolve the name: {e}"));
             return match cached() {
                 Some(hit) => {
@@ -500,7 +523,25 @@ pub fn resolve_target_with(
             )),
         }
     }
-    let dr3 = if out.local.is_some() { Ok(None) } else { gaia_nearest_any(sra, sdec, vizier, log) };
+    let dr3 = if out.local.is_some() {
+        Ok(None)
+    } else {
+        let urls = owned(vizier);
+        let got = http::run_stoppable(stop, move |_| {
+            // ログの関数はほかのスレッドへ渡せないので、行をためて返す
+            let lines = std::cell::RefCell::new(Vec::new());
+            let r = gaia_nearest_any(sra, sdec, &urls.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &|l| lines.borrow_mut().push(l.to_string()));
+            Ok((r, lines.into_inner()))
+        });
+        match got {
+            Ok((r, lines)) => {
+                lines.iter().for_each(|l| log(l));
+                r
+            }
+            Err(NetError::Cancelled) => return Err(stopped()),
+            Err(NetError::Failed(e)) => Err(e),
+        }
+    };
     match dr3 {
         Ok(Some((row, n))) => {
             out.ra = row.ra;

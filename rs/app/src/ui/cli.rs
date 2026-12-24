@@ -22,11 +22,11 @@ pub fn has(args: &[String], key: &str) -> bool {
 
 /// 標準出力と --out のファイルの両方へ書く
 fn emit(args: &[String], text: &str) {
-    println!("{text}");
+    crate::say_out(text);
     if let Some(p) = arg_value(args, "--out")
         && let Err(e) = std::fs::write(&p, format!("{text}\n"))
     {
-        eprintln!("{}", zahyou_i18n::trf!("{p} に書けません: {e}", "Cannot write to {p}: {e}"));
+        crate::say_err(&zahyou_i18n::trf!("{p} に書けません: {e}", "Cannot write to {p}: {e}"));
     }
 }
 

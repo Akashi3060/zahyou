@@ -87,7 +87,7 @@ impl ZahyouApp {
                     }
                     placed.push(("...".into(), b.rect));
                     let e = ui.add(
-                        TextEdit::singleline(&mut self.s.indexdir)
+                        TextEdit::singleline(&mut self.s.indexdir).char_limit(super::settings::MAX_PATH_CHARS)
                             .font(super::fonts::path(super::fonts::pt(10.0)))
                             .desired_width(ui.available_width()),
                     );
@@ -118,11 +118,11 @@ impl ZahyouApp {
             widgets::muted(ui, th, tr("焦点距離が分かるなら、要るスケールだけに絞れます", "Or pick only the scales your focal length needs"));
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr("焦点距離 [mm]", "Focal [mm]"));
-                let e = ui.add(TextEdit::singleline(&mut self.s.focal).desired_width(64.0));
+                let e = ui.add(TextEdit::singleline(&mut self.s.focal).char_limit(32).desired_width(64.0));
                 placed.push(("焦点距離".into(), e.rect));
                 ui.add_space(12.0);
                 ui.label(tr("センサー横幅 [mm]", "Sensor width [mm]"));
-                let e = ui.add(TextEdit::singleline(&mut self.s.sensor).desired_width(64.0));
+                let e = ui.add(TextEdit::singleline(&mut self.s.sensor).char_limit(32).desired_width(64.0));
                 placed.push(("センサー横幅".into(), e.rect));
             });
             ui.add_space(4.0);

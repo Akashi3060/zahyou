@@ -13,12 +13,14 @@
 //! 16 bit を逆のバイト順で読んで値が化けていた。ここでは画像ファイルとして読めないので FITS として正しく読む。
 
 use zahyou_i18n::tr;
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
 use rayon::prelude::*;
 use zahyou_wcs::{Card, CardValue};
 
+use crate::array::check_memory;
 use crate::filters::binomial3;
 use crate::fits::{self, get, py_str};
 use crate::raster;
@@ -74,8 +76,23 @@ fn via_fits(path: &Path) -> Result<Raw, String> {
     Ok((f.data, f.ny, f.nx, f.header, f.notes, f.flip_y))
 }
 
+/// 画像ファイル(PNG・JPEG・TIFF)として読むファイルの大きさの上限
+const MAX_RASTER_FILE: u64 = 4 << 30;
+
 fn via_raster(path: &Path) -> Result<Raw, String> {
-    let bytes = std::fs::read(path).map_err(|e| zahyou_i18n::trf!("ファイルを読めません: {e}", "Cannot read the file: {e}"))?;
+    let err = |e: std::io::Error| zahyou_i18n::trf!("ファイルを読めません: {e}", "Cannot read the file: {e}");
+    let mut f = std::fs::File::open(path).map_err(err)?;
+    // 先頭だけ読んで形式を決める。画像でないファイル(大きな FITS・動画など)を丸ごと読まない
+    let mut head = Vec::new();
+    f.by_ref().take(16).read_to_end(&mut head).map_err(err)?;
+    raster::sniff(&head)?;
+    let len = f.metadata().map_err(err)?.len();
+    if len > MAX_RASTER_FILE {
+        return Err(tr("画像ファイルが大きすぎます (4 GB まで)", "The image file is too large (4 GB at most)").into());
+    }
+    check_memory(u128::from(len))?;
+    let mut bytes = head;
+    f.take(MAX_RASTER_FILE).read_to_end(&mut bytes).map_err(err)?;
     let r = raster::load_raster(&bytes)?;
     // 画像ファイルは 1 行目が上
     Ok((r.data, r.ny, r.nx, Vec::new(), r.notes, true))
@@ -317,6 +334,10 @@ pub fn load_image_any(path: impl AsRef<Path>) -> Result<Loaded, LoadError> {
     finish(data, ny, nx, header, notes, flip_y)
 }
 
+/// 読み込んだあとの解析(加工・星の検出・暗い星の検出)で、画素 1 つあたりに使うメモリーの見積もり [byte]。
+/// 1 億画素の画像で測ると、読み込んだ画像のほかに 18(ベイヤー配列なら 22)
+const ANALYSIS_BYTES_PER_PIXEL: u128 = 24;
+
 /// 読めた画素から `Loaded` を作る(モジュールの説明の 1〜6)。
 ///
 /// 表示用の面は読み込んだままの配列をそのまま持ち、検出用の面は書き換えが要るときだけ新しい配列にする
@@ -338,6 +359,9 @@ fn finish(
     if ny.min(nx) < 16 {
         return Err(LoadError::TooSmall { height: ny, width: nx });
     }
+    // 読み込みのあとの処理(加工・星の検出)も画素数に比例してメモリーを使う。足りなければ、始める前に知らせる
+    // (確保に失敗すると、プロセスごと終わってしまう)
+    check_memory(data.len() as u128 * ANALYSIS_BYTES_PER_PIXEL).map_err(LoadError::Unreadable)?;
     let display = Arc::new(Image2D { width: nx, height: ny, data });
     let mut data = Arc::clone(&display);
 

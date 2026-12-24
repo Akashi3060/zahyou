@@ -4,7 +4,8 @@
 //! - ワーカー → 画面は mpsc の enum 1 本(ログ 1 行・進捗・結果・終わりの一言)。キューの順番に頼らず、
 //!   終わりの一言はワーカーの戻り値で明示的に渡す(v6 は lambda が実行時の値を読む作りだった)
 //! - 中止は Arc<AtomicBool>。解析・ダウンロード・更新が同じものを見る
-//! - ワーカーの panic は catch_unwind で受けて、押した場所のログへ書く(画面は落ちない)
+//! - ワーカーの panic は catch_unwind で受けて、押した場所のログへ書く(画面は落ちない)。画面のスレッドの panic は
+//!   app.rs の frame_with が同じ `guarded` で受ける。どちらもフックが errors.log に記録する(errors.rs)
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -39,6 +40,8 @@ pub enum Msg {
     Update(Box<zahyou_net::UpdateCheck>, bool),
     /// スケールの一覧に付けるチェック
     Marks(Vec<u32>),
+    /// 今の重い処理が終わったら(Done のあとに)行う処理
+    Next(super::app::Action),
     /// 更新のために閉じる
     QuitForUpdate,
     /// 図の保存の結果
@@ -84,19 +87,26 @@ thread_local! {
     static LAST_PANIC: RefCell<Option<(String, Vec<String>)>> = const { RefCell::new(None) };
 }
 
-/// panic のフックを付ける(main で 1 回)。中身をそのスレッドに覚えさせ、既定のフックにも渡す。
+/// panic のフックを付ける(main で 1 回)。中身をそのスレッドに覚えさせ、errors.log に書き、既定のフックにも渡す。
+/// フックの中の panic は異常終了になるので、ここでは panic しうる書き方(TLS の `with`・`borrow_mut`)をしない。
 pub fn install_panic_hook() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let msg = panic_message(info.payload());
         let mut detail = Vec::new();
+        let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        super::errors::write("panic", &place, &msg);
         if let Some(loc) = info.location() {
             detail.push(zahyou_i18n::trf!("場所: {}:{}:{}", "Location: {}:{}:{}", loc.file(), loc.line(), loc.column()));
         }
         if let Some(name) = std::thread::current().name() {
             detail.push(zahyou_i18n::trf!("スレッド: {name}", "Thread: {name}"));
         }
-        LAST_PANIC.with(|p| *p.borrow_mut() = Some((msg, detail)));
+        let _ = LAST_PANIC.try_with(|p| {
+            if let Ok(mut p) = p.try_borrow_mut() {
+                *p = Some((super::errors::shorten(&msg), detail));
+            }
+        });
         default(info);
     }));
 }
@@ -122,6 +132,19 @@ pub fn guarded<R>(f: impl FnOnce() -> R) -> Result<R, (String, Vec<String>)> {
     }
 }
 
+/// f を別のスレッドで走らせ、`limit` まで待つ。終わらなければ None(f は裏で終わるまで続き、結果は捨てる)。
+/// 画面のスレッドで、応答しないドライブのファイルを見るときに使う。
+pub fn with_limit<T: Send + 'static>(limit: std::time::Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("zahyou-file".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .ok()?;
+    rx.recv_timeout(limit).ok()
+}
+
 /// 重い処理を 1 本走らせる。終わったら Done(終わりの一言)か Failed を送る。
 pub fn spawn_busy(job: Job, name: &str, f: impl FnOnce(&Job) -> String + Send + 'static) {
     let builder = std::thread::Builder::new().name(name.to_string()).stack_size(16 << 20);
@@ -145,11 +168,15 @@ pub fn spawn_busy(job: Job, name: &str, f: impl FnOnce(&Job) -> String + Send + 
 /// busy の外で動かす軽い処理(起動したついでの確認など)。失敗はログへ書くだけ。
 pub fn spawn_quiet(job: Job, name: &str, f: impl FnOnce(&Job) + Send + 'static) {
     let builder = std::thread::Builder::new().name(name.to_string()).stack_size(8 << 20);
-    let _ = builder.spawn(move || {
+    let j2 = job.clone();
+    let spawned = builder.spawn(move || {
         if let Err((msg, detail)) = guarded(|| f(&job)) {
             job.send(Msg::Failed { to: job.to, msg, detail });
         }
     });
+    if let Err(e) = spawned {
+        j2.send(Msg::Failed { to: j2.to, msg: zahyou_i18n::trf!("スレッドを起こせません: {e}", "Could not start the thread: {e}"), detail: Vec::new() });
+    }
 }
 
 #[cfg(test)]

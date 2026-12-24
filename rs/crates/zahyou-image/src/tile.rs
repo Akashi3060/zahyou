@@ -21,13 +21,13 @@ use flate2::read::MultiGzDecoder;
 use rayon::prelude::*;
 use zahyou_wcs::{Card, CardValue};
 
-use crate::array::{MemArray, Scaling, Typed, alloc_filled};
+use crate::array::{MemArray, Scaling, Typed, alloc_filled, check_memory, pixel_count};
 use crate::fits::{Hdu, Src, get, get_int, get_num, get_str};
 
-/// 展開した画素の数の上限(astropy も ZNAXISn を int32 の範囲に限る)
-const MAX_PIXELS: u128 = 1 << 31;
-/// 一度に並列で展開するタイルの数
+/// 一度に並列で展開するタイルの数(多くても)
 const TILE_BATCH: usize = 512;
+/// 一度に並列で展開する画素の数(タイルが大きいときは、これを超えない数だけ同時に)
+const BATCH_PIXELS: usize = 1 << 26;
 
 // ----------------------------------------------------------- 表の列 ---
 
@@ -725,11 +725,7 @@ pub(crate) fn decompress(src: &mut Src, hdu: &Hdu) -> Result<(MemArray, Vec<Card
     }
     shape.reverse();
     tile.reverse();
-    let total: u128 = shape.iter().map(|&a| a as u128).product();
-    if total > MAX_PIXELS {
-        return Err(zahyou_i18n::trf!("タイル圧縮の画像が大きすぎます ({total} 画素)", "Tile-compressed image is too large ({total} pixels)"));
-    }
-    let total = total as usize;
+    let total = pixel_count(&shape)?;
     let ntiles: Vec<usize> = shape.iter().zip(&tile).map(|(&n, &t)| n.div_ceil(t)).collect();
     let n_tiles: usize = ntiles.iter().product();
     if total > 0 && n_tiles > naxis2 {
@@ -789,6 +785,12 @@ pub(crate) fn decompress(src: &mut Src, hdu: &Hdu) -> Result<(MemArray, Vec<Card
         c_zero: find("ZZERO"),
         c_blank: find("ZBLANK"),
     };
+    // 同時に展開する数。大きなタイルは、1 度に持つ画素数を抑える(出力へは番号の順に書くので、結果は変わらない)
+    let per_tile: usize = shape.iter().zip(&tile).map(|(&n, &t)| n.min(t)).product();
+    let batch = (BATCH_PIXELS / per_tile.max(1)).clamp(1, TILE_BATCH);
+    // 出力のほかに、展開の途中で 1 画素あたり i64・f64・真偽値(17 バイト)を持つ
+    let elem = zbitpix.unsigned_abs() as u128 / 8;
+    check_memory(total as u128 * elem + batch.min(n_tiles) as u128 * per_tile as u128 * 17)?;
     // 出力の配列(ZBITPIX の型)。0 埋めは並列(alloc_filled。値は以前の resize と同じ 0)
     let mut out = match zbitpix {
         8 => Typed::U8(alloc_filled(total)?),
@@ -814,7 +816,7 @@ pub(crate) fn decompress(src: &mut Src, hdu: &Hdu) -> Result<(MemArray, Vec<Card
         };
         let mut t0 = 0;
         while t0 < n_tiles {
-            let t1 = (t0 + TILE_BATCH).min(n_tiles);
+            let t1 = (t0 + batch).min(n_tiles);
             let decoded: Vec<Result<TileVals, String>> = (t0..t1)
                 .into_par_iter()
                 .map(|t| {

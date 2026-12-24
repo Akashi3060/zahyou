@@ -297,6 +297,37 @@ pub(crate) fn lum_weights() -> [f32; 3] {
     [c[0] / s, c[1] / s, c[2] / s]
 }
 
+/// 扱う画像の画素数の上限。これを超える画像は、読み始める前に Err にする
+pub(crate) const MAX_PIXELS: u128 = 1 << 31;
+
+/// これから bytes バイト使えるかを先に確かめる(実際に予約してすぐ返す。ページには触らないので速い)。
+///
+/// Rust の `vec!`・`collect` は、メモリが足りないとプロセスごと終わり、catch_unwind でも受けられない。大きな確保の
+/// 前にこれで確かめて、足りなければ Err で知らせる。
+pub fn check_memory(bytes: u128) -> Result<(), String> {
+    let ok = usize::try_from(bytes).is_ok_and(|n| Vec::<u8>::new().try_reserve_exact(n).is_ok());
+    if ok {
+        return Ok(());
+    }
+    let gb = bytes as f64 / 1e9;
+    Err(zahyou_i18n::trf!(
+        "画像が大きすぎて、メモリが足りません (約 {gb:.1} GB 必要です)",
+        "The image is too large: not enough memory (about {gb:.1} GB needed)"
+    ))
+}
+
+/// 軸の積。大きさ 0 の軸があるか、上限を超えたら Err(壊れたヘッダーの数字をそのまま確保に使わない)
+pub(crate) fn pixel_count(shape: &[usize]) -> Result<usize, String> {
+    let n = shape.iter().fold(1u128, |a, &b| a.saturating_mul(b as u128));
+    if n == 0 {
+        return Err(zahyou_i18n::trf!("画像の大きさが 0 です: {}", "The image has zero size: {}", py_tuple(shape)));
+    }
+    if n > MAX_PIXELS {
+        return Err(zahyou_i18n::trf!("画像が大きすぎます ({n} 画素)", "Image is too large ({n} pixels)"));
+    }
+    Ok(n as usize)
+}
+
 /// 長さ n の、`T::default()`(数なら 0)で埋めた配列。確保できなければ Err(abort しない)。
 ///
 /// `resize` で埋めると 1 本のスレッドで全部のページに初めて書く(24 MP の f32 で 96 MB・ページの割り当て約 2.4 万回)。
@@ -361,12 +392,19 @@ pub(crate) fn reduce_to_2d(
     if shape.len() > 3 {
         shape = shape[shape.len() - 3..].to_vec();
     }
-    let total: usize = shape.iter().product();
+    // 出力になる面(最後の 2 軸。色が最後の軸なら最初の 2 軸)の画素数を先に確かめる。大きさ 0 の軸もここで Err
+    if shape.contains(&0) {
+        return Err(zahyou_i18n::trf!("画像の大きさが 0 です: {}", "The image has zero size: {}", py_tuple(&shape)));
+    }
+    let color_last = shape.len() == 3 && matches!(shape[2], 3 | 4) && shape[0] > 8 && shape[1] > 8;
+    if shape.len() >= 2 {
+        pixel_count(if color_last { &shape[..2] } else { &shape[shape.len() - 2..] })?;
+    }
     let alloc = alloc_filled::<f32>;
     match shape.len() {
         2 => {
             let (ny, nx) = (shape[0], shape[1]);
-            let mut out = alloc(total)?;
+            let mut out = alloc(ny * nx)?;
             src.read_f32(0, &mut out)?;
             Ok((out, ny, nx, String::new()))
         }
@@ -393,8 +431,8 @@ pub(crate) fn reduce_to_2d(
             }
             let used = nz.min(max_frames);
             let plane = ny * nx;
-            let mut acc = vec![0.0f64; plane];
-            let mut buf = vec![0.0f64; plane];
+            let mut acc = alloc_filled::<f64>(plane)?;
+            let mut buf = alloc_filled::<f64>(plane)?;
             for i in 0..used {
                 src.read_f64(i * plane, &mut buf)?;
                 acc.par_iter_mut().zip(buf.par_iter()).for_each(|(a, &b)| *a += b);
@@ -405,7 +443,9 @@ pub(crate) fn reduce_to_2d(
             // p は面の画素数)より増える。ここで放せば最大は 16p + 作業領域(ループの中)で、以前を超えない
             drop(buf);
             let d = used as f64;
-            let out: Vec<f32> = acc.par_iter().map(|&a| (a / d) as f32).collect();
+            let mut out: Vec<f32> = Vec::new();
+            out.try_reserve_exact(plane).map_err(|_| zahyou_i18n::trf!("画像が大きすぎてメモリに載りません ({plane} 画素)", "Image is too large to fit in memory ({plane} pixels)"))?;
+            out.par_extend(acc.par_iter().map(|&a| (a / d) as f32));
             Ok((out, ny, nx, zahyou_i18n::trf!("{nz} 枚のキューブのうち先頭 {used} 枚を平均 (SNR 稼ぎ)", "Averaged the first {used} of {nz} planes in the cube (to raise S/N)")))
         }
         _ => Err(zahyou_i18n::trf!("2 次元画像に変換できない形状です: {}", "Shape cannot be converted to a 2-D image: {}", py_tuple(&shape))),

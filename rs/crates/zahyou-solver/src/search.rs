@@ -6,7 +6,7 @@
 //! (バッチごとに newpoint の順で最初に solve を超えた仮説を採る)ので、スレッドの数によらず同じ解になる。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 use zahyou_index::{IndexFile, healpix_xy_from_xyz, healpix_xy_point};
@@ -28,6 +28,8 @@ const FIRST_BATCH: usize = 24;
 const MAX_BATCH: usize = 768;
 /// 系列の仮説をこの数ずつ検証し、そのたびに解を選ぶ(Python の SV_VERIFY_STEP。仮説の数の数え方もこれに合わせる)。
 const VERIFY_STEP: usize = 8192;
+/// タイムアウトしたあと、solve を超えた候補の改良に使ってよい時間(ふつうは 1 秒もかからない)
+const LATE_REFINE: Duration = Duration::from_secs(30);
 /// 改良の反復の回数と、反復ごとに quad からの距離による σ の広がりを弱める割合。
 const TWEAK_STEPS: usize = 10;
 const TWEAK_GAMMA: f64 = 0.7;
@@ -628,23 +630,24 @@ fn match_file(
         }
         Ok(Some(Cand { row, qid, local, stars, fit, mirror: var.mirror[v] }))
     };
-    let cands: Vec<Option<Cand>> = if hits.len() >= PAR_MIN_HITS {
+    // 棄却したものはためない(当たりが数十万個あっても、残るのは一部)
+    let cands: Vec<Cand> = if hits.len() >= PAR_MIN_HITS {
         hits.par_chunks(4096)
-            .map(|ch| -> Result<Vec<Option<Cand>>, Abort> {
+            .map(|ch| -> Result<Vec<Cand>, Abort> {
                 clock.check()?;
-                ch.iter().map(one).collect()
+                ch.iter().filter_map(|h| one(h).transpose()).collect()
             })
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
             .flatten()
             .collect()
     } else {
-        hits.iter().map(one).collect::<Result<Vec<_>, _>>()?
+        hits.iter().filter_map(|h| one(h).transpose()).collect::<Result<Vec<_>, _>>()?
     };
     // 同じ組(画像の quad の行・インデックスの quad・星の対応)は 1 つにまとめ、newpoint の順(quad の行の順)に並べる
     let mut seen: HashSet<(usize, u32, [usize; 4])> = HashSet::new();
     let mut keep: Vec<Cand> = Vec::new();
-    for c in cands.into_iter().flatten() {
+    for c in cands {
         if seen.insert((c.row, c.qid, c.local)) {
             keep.push(c);
         }
@@ -701,6 +704,7 @@ fn verify_and_pick(
 ) -> Result<Option<Found>, Abort> {
     let solve = params.logodds_solve;
     let tune = params.logodds_tune;
+    let mut late_until: Option<Instant> = None;
     for part in hyps.chunks(VERIFY_STEP) {
         let m = part.len();
         // バッチごとに全部の検証の終わりを待つので、終わりぎわに残る仕事を小さくする: 仕事は 16〜31 仮説にそろえる
@@ -766,6 +770,8 @@ fn verify_and_pick(
                 }
             }
             let (wcs, res1) = match refine(field, sc, params, h, params.tweak_order, true, clock) {
+                // 猶予も過ぎた(候補が多くて、どれも解とみなす値に届かない)
+                Err(Abort::TimeUp) if late_until.is_some_and(|t| Instant::now() >= t) => return Err(Abort::TimeUp),
                 Err(Abort::TimeUp) => {
                     // solve を超えた仮説があるので、タイムアウトの時刻を過ぎても改良は最後まで済ませる(中止のフラグはそのまま見る)。
                     // ここで止めると、解けている画像が「解けず」になる。解として返すかは、改良の後の判定(試した数で上げる値・
@@ -774,7 +780,8 @@ fn verify_and_pick(
                         "タイムアウトしましたが、solve を超えた候補があるので改良を済ませます",
                         "Timed out, but there are candidates above the solve threshold, so refinement will finish",
                     ));
-                    refine(field, sc, params, h, params.tweak_order, true, clock.without_deadline())?
+                    let until = *late_until.get_or_insert_with(|| Instant::now() + LATE_REFINE);
+                    refine(field, sc, params, h, params.tweak_order, true, clock.with_deadline(until))?
                 }
                 other => other?,
             };
@@ -863,6 +870,9 @@ pub(crate) fn refine(
     let cen = wcs.pix_to_xyz(cx, cy);
     let rad = field.half_diag * h.scale * 1.25 / ARCSEC_PER_RAD;
     let refs: Refs = series_cone(sc, cen, rad)?;
+    if refs.too_many() {
+        return Ok((wcs, VerifyOut::rejected(false)));
+    }
     let mut pairs: Option<FitPairs> = None;
     let mut nmatch = 0usize;
     for k in 0..TWEAK_STEPS {

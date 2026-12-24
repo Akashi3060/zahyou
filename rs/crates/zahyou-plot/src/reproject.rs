@@ -84,6 +84,7 @@ pub fn north_up_frame(wcs: &Wcs, width: usize, height: usize) -> Result<(Wcs, us
 pub fn reproject_north_up(img: &Image2D, wcs: &Wcs) -> Result<NorthUp, PlotError> {
     check_image(img)?;
     let (out, w, h) = north_up_frame(wcs, img.width, img.height)?;
+    crate::figure::check_figure_memory(w * h)?;
     let image = reproject_interp(img, wcs, &out, w, h);
     Ok(NorthUp { image, wcs: out })
 }

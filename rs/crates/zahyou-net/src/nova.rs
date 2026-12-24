@@ -18,7 +18,7 @@
 //! 投げた要求は裏で時間切れまで続くことがある = Python の _with_deadline と同じ)。画像を送っている途中なら、
 //! 本文の読み出しを止めて送るのをやめる。中止のあとで新しい要求(特に画像の送信)は始めない。
 
-use crate::http;
+use crate::http::{self, run_stoppable};
 use crate::pyfmt::{py_json, py_urlencode};
 use crate::NetError;
 use serde_json::{Map, Value};
@@ -27,7 +27,7 @@ use std::fmt;
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zahyou_i18n::{tr, trf};
 
@@ -289,6 +289,14 @@ pub fn source_list_body(settings: &[(String, Value)], xs: &[f64], ys: &[f64], wi
 
 /// upload(画像)の本文。戻り値 (Content-Type, 本文)。公開しない指定を付ける([`private_settings`])。
 pub fn upload_body(settings: &[(String, Value)], session: &str, file_name: &str, data: &[u8], boundary: &str) -> (String, Vec<u8>) {
+    let (ctype, mut body, tail) = upload_parts(settings, session, file_name, boundary);
+    body.extend_from_slice(data);
+    body.extend_from_slice(&tail);
+    (ctype, body)
+}
+
+/// [`upload_body`] の、画像の前と後ろ。戻り値 (Content-Type, 前, 後ろ)。大きな画像を、送るためにもう 1 つ複製しない。
+fn upload_parts(settings: &[(String, Value)], session: &str, file_name: &str, boundary: &str) -> (String, Vec<u8>, Vec<u8>) {
     let mut s = private_settings(settings);
     s.push(("session".into(), Value::String(session.into())));
     let rj = request_json(&s);
@@ -302,16 +310,15 @@ pub fn upload_body(settings: &[(String, Value)], session: &str, file_name: &str,
             c => c.to_string(),
         })
         .collect();
-    let mut body = Vec::with_capacity(data.len() + rj.len() + 512);
+    let mut body = Vec::with_capacity(rj.len() + 512);
     body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"request-json\"\r\n\r\n").as_bytes());
     body.extend_from_slice(rj.as_bytes());
     body.extend_from_slice(
         format!("\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{fname}\"\r\nContent-Type: application/octet-stream\r\n\r\n")
             .as_bytes(),
     );
-    body.extend_from_slice(data);
-    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-    (format!("multipart/form-data; boundary={boundary}"), body)
+    let tail = format!("\r\n--{boundary}--\r\n").into_bytes();
+    (format!("multipart/form-data; boundary={boundary}"), body, tail)
 }
 
 /// FITS のヘッダーを 80 文字のカードに分ける(END の手前まで)。
@@ -445,14 +452,13 @@ impl NovaClient {
         let data = std::fs::read(path).map_err(|e| NetError::Failed(format!("{}: {e}", path.display())))?;
         let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
         let boundary = make_boundary(&data);
-        let (ctype, body) = upload_body(settings, self.session()?, &name, &data, &boundary);
-        drop(data);
+        let (ctype, head, tail) = upload_parts(settings, self.session()?, &name, &boundary);
         let url = format!("{}/api/upload", self.base);
         let agent = self.upload_agent.clone();
         let text = run_stoppable(stop, move |abandon| {
             // 長さを先に伝える(urllib3 と同じく Content-Length。reader の本文でも chunked にしない)
-            let len = body.len();
-            let mut reader = StopReader { data: &body, pos: 0, abandon: &abandon };
+            let len = head.len() + data.len() + tail.len();
+            let mut reader = StopReader { inner: head.as_slice().chain(data.as_slice()).chain(tail.as_slice()), abandon };
             let mut resp = agent
                 .post(&url)
                 .content_type(&ctype)
@@ -547,75 +553,27 @@ fn net_msg(e: &NetError) -> String {
     }
 }
 
-/// 要求 f を別のスレッドで走らせ、中止のフラグを 50 ms ごとに見ながら終わるのを待つ。
-///
-/// 中止なら f の終わりを待たずに Err(Cancelled) を返し、f に渡したフラグ(abandon)を立てる(画像の本文の読み出しは
-/// それを見て止まる)。f はそのまま裏で時間切れまで続くことがあるが、結果は捨てる。スレッドを作れなければ
-/// その場で走らせる(そのときは中止を待てない)。
-fn run_stoppable<T: Send + 'static>(
-    stop: &dyn Fn() -> bool,
-    f: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
-) -> Result<T, NetError> {
-    if stop() {
-        return Err(NetError::Cancelled);
-    }
-    let abandon = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = mpsc::channel();
-    let slot = Arc::new(std::sync::Mutex::new(Some(f)));
-    let (slot2, abandon2) = (slot.clone(), abandon.clone());
-    let spawned = std::thread::Builder::new().name("nova-request".into()).spawn(move || {
-        let f = slot2.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(f) = f {
-            let _ = tx.send(f(abandon2));
-        }
-    });
-    if spawned.is_err() {
-        // スレッドを作れない(リソース不足)。中止は待てないが、その場で投げる
-        let f = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-        return match f {
-            Some(f) => f(abandon).map_err(NetError::Failed),
-            None => Err(NetError::Failed(tr("要求を始められませんでした", "Could not start the request").into())),
-        };
-    }
-    loop {
-        if stop() {
-            abandon.store(true, Ordering::Relaxed);
-            return Err(NetError::Cancelled);
-        }
-        match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(r) => return r.map_err(NetError::Failed),
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            // f が panic した
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(NetError::Failed(tr("要求の途中で問題が起きました", "A problem occurred during the request").into())),
-        }
-    }
-}
-
 /// 送る本文の読み出し。abandon が立ったら(中止)エラーを返し、送るのをやめさせる。
-struct StopReader<'a> {
-    data: &'a [u8],
-    pos: usize,
-    abandon: &'a AtomicBool,
+struct StopReader<R> {
+    inner: R,
+    abandon: Arc<AtomicBool>,
 }
 
-impl Read for StopReader<'_> {
+impl<R: Read> Read for StopReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if self.abandon.load(Ordering::Relaxed) {
             return Err(std::io::Error::other(tr("中止しました", "Stopped")));
         }
         // 64 KiB ずつ渡す(中止をこまめに見るため)
-        let rest = &self.data[self.pos.min(self.data.len())..];
-        let n = rest.len().min(buf.len()).min(64 << 10);
-        buf[..n].copy_from_slice(&rest[..n]);
-        self.pos += n;
-        Ok(n)
+        let n = buf.len().min(64 << 10);
+        self.inner.read(&mut buf[..n])
     }
 }
 
 fn subid(v: &Value) -> Result<u64, String> {
     v.get("subid")
         .and_then(|s| s.as_u64())
-        .ok_or_else(|| trf!("投稿の応答に subid がありません ({})", "The submission response has no subid ({})", v))
+        .ok_or_else(|| trf!("投稿の応答に subid がありません ({})", "The submission response has no subid ({})", http::brief(&v.to_string())))
 }
 
 fn make_boundary(data: &[u8]) -> String {

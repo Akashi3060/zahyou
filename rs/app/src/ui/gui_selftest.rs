@@ -58,7 +58,7 @@ pub fn run(image: &Path, target: &str, force: Option<Solve>, debug_wcs: Option<s
     let (defs, report) = fonts::build();
     ctx.set_fonts(defs);
     super::style::apply(&ctx);
-    let opts = Options { headless: true, debug_wcs, no_startup_checks: false, no_save: true };
+    let opts = Options { headless: true, debug_wcs, no_startup_checks: false, no_save: true, ..Default::default() };
     let app = ZahyouApp::new(&ctx, report, opts);
     let mut rig = Rig { ctx, app, size: vec2(1180.0, 780.0) };
     rig.frame();
@@ -204,7 +204,7 @@ mod tests {
         let ctx = egui::Context::default();
         let (defs, report) = fonts::build();
         ctx.set_fonts(defs);
-        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true };
+        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
         let app = ZahyouApp::new(&ctx, report, opts);
         let mut rig = Rig { ctx, app, size: vec2(1180.0, 780.0) };
         rig.frame();
@@ -242,7 +242,7 @@ mod tests {
         let ctx = egui::Context::default();
         let (defs, report) = fonts::build();
         ctx.set_fonts(defs);
-        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true };
+        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
         let app = ZahyouApp::new(&ctx, report, opts);
         let mut rig = Rig { ctx, app, size: vec2(1180.0, 780.0) };
         let mut worst: f64 = 0.0;
@@ -276,7 +276,7 @@ mod tests {
     fn 画像が無いと知らせる() {
         super::super::settings::override_path(std::env::temp_dir().join("zahyou-test-cancel.json"));
         let ctx = egui::Context::default();
-        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true };
+        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
         let mut app = ZahyouApp::new(&ctx, Default::default(), opts);
         app.s.image = r"C:\no\such\file.fits".into();
         app.start_analysis(None);
@@ -302,13 +302,24 @@ mod tests {
     fn headless_app(sub: &str) -> (ZahyouApp, std::path::PathBuf) {
         super::super::settings::override_path(std::env::temp_dir().join("zahyou-test-cancel.json"));
         let ctx = egui::Context::default();
-        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true };
+        let opts = Options { headless: true, debug_wcs: None, no_startup_checks: true, no_save: true, ..Default::default() };
         let mut app = ZahyouApp::new(&ctx, Default::default(), opts);
         let dir = std::env::temp_dir().join(format!("zahyou-gui-empty-{sub}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         app.s.indexdir = dir.display().to_string();
         (app, dir)
+    }
+
+    /// ワーカーの処理と、その続きの処理が終わるまで回す
+    fn settle(app: &mut ZahyouApp) {
+        let t0 = std::time::Instant::now();
+        while app.busy || app.has_actions() {
+            assert!(t0.elapsed().as_secs() < 30, "終わらない");
+            app.pump();
+            app.run_actions(None);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     #[test]
@@ -328,6 +339,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// 「拡大」で四角のドラッグをくり返しても、範囲がつぶれず、描き終わること(下限が無かったころは、範囲の幅が 0 に近づいて
+    /// 破線を作る処理が終わらなくなった)
+    #[test]
+    fn 四角の拡大をくり返しても止まらない() {
+        use eframe::egui::{Event, Modifiers, PointerButton, pos2, vec2};
+        let (mut app, dir) = headless_app("box-zoom");
+        let ctx = egui::Context::default();
+        let (defs, _) = super::super::fonts::build();
+        ctx.set_fonts(defs);
+        let sc = 1.0 / 3600.0;
+        let wcs = zahyou_wcs::Wcs::tan(zahyou_wcs::radec_to_xyz(80.0, 20.0), [3000.0, 2000.0], [[-sc, 0.0], [0.0, sc]]);
+        let img = zahyou_image::Image2D::new(6000, 4000, (0..24_000_000u32).map(|i| (i % 251) as f32).collect()).unwrap();
+        let fig = zahyou_plot::figure_original(&img, &wcs, &[], Some((80.1, 20.1)), false, false).unwrap();
+        app.figs[0] = Some(super::super::figure::FigureView::new(std::sync::Arc::new(super::super::bridge::figure_to_scene(&fig)), "t"));
+        app.out_tab = super::super::settings::ResultTab::Orig;
+        app.figs[0].as_mut().unwrap().tool = super::super::figure::Tool::Zoom;
+        let size = egui::vec2(1180.0, 780.0);
+        let run = |app: &mut ZahyouApp, events: Vec<Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), events, ..Default::default() };
+            let out = ctx.run(input, |c| app.frame_with(c, None));
+            let shapes = out.shapes.len();
+            assert!(shapes < 100_000, "描く物が {shapes} 個");
+            let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
+        };
+        run(&mut app, vec![]);
+        run(&mut app, vec![]);
+        let btn = |p, pressed| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let w0 = app.figs[0].as_ref().unwrap().view;
+        for k in 0..60 {
+            let a = pos2(800.0 + (k % 7) as f32 * 9.0, 380.0 + (k % 5) as f32 * 11.0);
+            let b = a + vec2(40.0, 32.0);
+            run(&mut app, vec![Event::PointerMoved(a)]);
+            run(&mut app, vec![btn(a, true)]);
+            run(&mut app, vec![Event::PointerMoved(a + (b - a) * 0.3)]);
+            run(&mut app, vec![Event::PointerMoved(b)]);
+            run(&mut app, vec![btn(b, false)]);
+            run(&mut app, vec![]);
+        }
+        let v = app.figs[0].as_ref().unwrap().view;
+        let (w, h) = (v.x1 - v.x0, v.y1 - v.y0);
+        assert!(w < (w0.x1 - w0.x0) / 100.0, "拡大できていない: {v:?}");
+        assert!(w.min(h) > 1.9 && w.is_finite() && h.is_finite(), "{v:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 描く途中で panic しても続けて使えること。続けば図を閉じ、それでも続けば知らせの画面にする
+    #[test]
+    fn 描画のエラーで終わらない() {
+        let (mut app, dir) = headless_app("draw-panic");
+        let ctx = egui::Context::default();
+        let (defs, _) = super::super::fonts::build();
+        ctx.set_fonts(defs);
+        let run = |app: &mut ZahyouApp| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 780.0))), ..Default::default() };
+            let _ = ctx.run(input, |c| app.frame_with(c, None));
+        };
+        run(&mut app);
+        // 1 回だけ: 次のフレームからはふつうに描く
+        app.test_draw_panics = 1;
+        run(&mut app);
+        assert!(app.log_run.contains("試験のエラー"));
+        run(&mut app);
+        assert!(!app.placed.is_empty(), "次のフレームが描けていない");
+        // ずっと続く: ログは埋めない。知らせの画面になり、そのあとも落ちない
+        let n = app.log_run.lines().count();
+        app.test_draw_panics = 1000;
+        for _ in 0..30 {
+            run(&mut app);
+        }
+        assert!(app.test_draw_panics >= 990, "知らせの画面に替わっていない");
+        let more = app.log_run.lines().count() - n;
+        assert!(more < 60, "ログが {more} 行増えた");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// GPU のメモリー不足などのとき、図を閉じてログに理由を出す(図を貼ったままだと、画面が描かれなくなる)
+    #[test]
+    fn 描画のメモリー不足で図を閉じる() {
+        let (mut app, dir) = headless_app("gpu-error");
+        let ctx = egui::Context::default();
+        app.out_tab = super::super::settings::ResultTab::Orig;
+        app.figs[0] = Some(super::super::figure::FigureView::new(std::sync::Arc::new(super::super::scene::Scene::empty()), "t"));
+        app.on_gpu_errors(&ctx, Vec::new());
+        assert!(app.figs[0].is_some());
+        app.on_gpu_errors(&ctx, vec!["Out of Memory".into()]);
+        assert!(app.figs.iter().all(Option::is_none));
+        assert!(matches!(app.out_tab, super::super::settings::ResultTab::Log));
+        assert!(app.log_run.contains("Out of Memory"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn まとめて準備は落とす前に必ず聞く() {
         let (mut app, dir) = headless_app("prepare");
@@ -337,12 +439,14 @@ mod tests {
         }
         let n = app.dialogs.len();
         app.prepare_all(None);
+        settle(&mut app);
         assert!(!app.busy, "確認なしでダウンロードし始めた");
         assert_eq!(app.dialogs.len(), n + 1);
         assert!(app.dialogs.last().unwrap().starts_with("チェックを入れたスケールをそろえます。\n足りないスケール 2 個"), "{:?}", app.dialogs.last());
         // (b) 「おすすめをまとめてダウンロード」をキャンセルしたらチェックを元に戻す
         let before = app.marks.clone();
         app.download_recommended(None);
+        settle(&mut app);
         assert!(!app.busy);
         assert!(app.dialogs.last().unwrap().starts_with("画角 "), "{:?}", app.dialogs.last());
         assert_eq!(app.marks, before, "キャンセルしたのにチェックが残った");
@@ -351,6 +455,7 @@ mod tests {
         }
         // チェックが無ければおすすめのスケールについて聞く
         app.prepare_all(None);
+        settle(&mut app);
         assert!(!app.busy);
         assert!(app.dialogs.last().unwrap().starts_with("スケールが選ばれていないので、おすすめ"), "{:?}", app.dialogs.last());
         let _ = std::fs::remove_dir_all(dir);
@@ -367,6 +472,7 @@ mod tests {
         app.env_state = Some(old.clone());
         // 新しい(空の)置き場所で押す: 数え直すので「そろっています」とは言わず、容量を聞く
         app.download_recommended(None);
+        settle(&mut app);
         assert!(!app.busy);
         assert_ne!(app.status, "おすすめのスケールはすべてそろっています。");
         assert!(app.dialogs.last().is_some_and(|d| d.starts_with("画角 ")), "{:?}", app.dialogs.last());
@@ -375,6 +481,7 @@ mod tests {
         }
         let n = app.dialogs.len();
         app.prepare_all(None);
+        settle(&mut app);
         assert!(!app.busy, "確認なしでダウンロードし始めた");
         assert_eq!(app.dialogs.len(), n + 1);
         // 置き場所を変えたら表は「未確認」に戻り、前の置き場所の結果が(調べ終わって)届いても使わない

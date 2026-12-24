@@ -80,8 +80,14 @@ pub fn gaia_table(index_dir: &Path) -> GaiaTable {
 /// 表の 1 行に出す文。(OK か, 文)
 pub fn gaia_row(t: &GaiaTable) -> (Option<bool>, String) {
     match t {
-        GaiaTable::Ok(n) if *n >= 100_000_000 => (Some(true), trf!("{:.2} 億個の星", "{:.0} million stars", *n as f64 / 1e6)),
-        GaiaTable::Ok(n) => (Some(true), trf!("{:.0} 万個の星", "{:.0} million stars", *n as f64 / 1e6)),
+        GaiaTable::Ok(n) if *n >= 100_000_000 => (Some(true), match zahyou_i18n::lang() {
+            zahyou_i18n::Lang::Ja => format!("{:.2} 億個の星", *n as f64 / 1e8),
+            zahyou_i18n::Lang::En => format!("{:.0} million stars", *n as f64 / 1e6),
+        }),
+        GaiaTable::Ok(n) => (Some(true), match zahyou_i18n::lang() {
+            zahyou_i18n::Lang::Ja => format!("{:.0} 万個の星", *n as f64 / 1e4),
+            zahyou_i18n::Lang::En => format!("{:.2} million stars", *n as f64 / 1e6),
+        }),
         GaiaTable::Missing => (Some(false), tr("入っていません (無くても解析できます)", "Not installed (analysis works without it)").into()),
         GaiaTable::Partial(b) => (Some(false), trf!("ダウンロードの途中 ({})", "Download in progress ({})", human(*b as f64))),
         GaiaTable::Broken(_) => (Some(false), tr("壊れています。ダウンロードし直してください", "Corrupted. Please download it again").into()),
@@ -95,7 +101,8 @@ pub fn index_state(index_dir: &Path) -> IndexState {
         return st;
     };
     let mut names: Vec<String> = rd
-        .flatten()
+        // 読めなくなったところでやめる(flatten で読み飛ばすと、外したドライブでは同じ Err が返り続けて終わらない)
+        .map_while(Result::ok)
         .filter_map(|e| {
             let n = e.file_name().to_string_lossy().into_owned();
             parse_index_name(&n).map(|_| n)

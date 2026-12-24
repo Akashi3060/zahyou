@@ -31,6 +31,9 @@ const FRAME_WIDTH_PT: f32 = 0.8;
 const TITLE_PAD_PT: f32 = 6.0;
 const TOOLBAR_H: f32 = 32.0;
 
+/// いちばん拡大したときの、表示の範囲の短い辺 [画素]
+const MIN_VIEW_PX: f64 = 2.0;
+
 /// 表示の範囲(画素。x0 < x1、y0 < y1)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
@@ -49,6 +52,21 @@ impl View {
     }
     fn arr(&self) -> [f64; 4] {
         [self.x0, self.x1, self.y0, self.y1]
+    }
+    /// 使える範囲に直す: 短いほうの辺が `MIN_VIEW_PX` に満たなければ、中心と縦横比を変えずにそこまで広げる。
+    /// 数でない・裏返った範囲なら None
+    fn usable(self) -> Option<View> {
+        let (w, h) = (self.w(), self.h());
+        if !(w.is_finite() && h.is_finite() && w >= 0.0 && h >= 0.0) {
+            return None;
+        }
+        if w >= MIN_VIEW_PX && h >= MIN_VIEW_PX {
+            return Some(self);
+        }
+        let k = MIN_VIEW_PX / w.min(h).max(1e-6);
+        let half = |a: f64| (a.max(1e-6) * k / 2.0).min(1e9);
+        let (cx, cy) = ((self.x0 + self.x1) / 2.0, (self.y0 + self.y1) / 2.0);
+        Some(View { x0: cx - half(w), x1: cx + half(w), y0: cy - half(h), y1: cy + half(h) })
     }
 }
 
@@ -126,6 +144,8 @@ impl FigureView {
 
     // ------------------------------------------------------------ 履歴 ---
     fn push(&mut self, v: View) {
+        // 幅が 0 に近い範囲や、数でない範囲にはしない(画面の座標が無限大になり、破線を作る処理が終わらなくなる)
+        let Some(v) = v.usable() else { return };
         self.history.truncate(self.pos + 1);
         if self.history.last() != Some(&v) {
             self.history.push(v);
@@ -144,6 +164,8 @@ impl FigureView {
         if self.view != h {
             self.push(h);
         }
+        // 前に拡大・縮小したときの格子は捨てる(このあとドラッグを始めたときに、その格子を描かないように)
+        self.grid_cache = None;
     }
     /// 拡大・移動しているときだけ、その範囲 [x0, x1, y0, y1](画像の座標)を返す(「画像を保存」に渡す)
     pub fn zoomed_view(&self) -> Option<[f64; 4]> {
@@ -177,7 +199,8 @@ impl FigureView {
             return self.grid_cache.as_ref().map(|(_, g)| Arc::new(GridSet { lines: g.lines.clone(), ..Default::default() }));
         }
         let g = self.scene.regrid.as_ref().and_then(|f| f(self.view.arr()));
-        let g = Arc::new(g.unwrap_or_else(|| GridSet { lines: self.scene.home.lines.clone(), ..Default::default() }));
+        // 作れなければ格子なし(画像全体の格子の線を拡大した範囲に使うと、破線の数が際限なく増える)
+        let g = Arc::new(g.unwrap_or_default());
         self.grid_cache = Some((self.view, g.clone()));
         Some(g)
     }
@@ -387,7 +410,7 @@ impl FigureView {
                     y0: c[1] - (c[1] - v.y0) * factor,
                     y1: c[1] + (v.y1 - c[1]) * factor,
                 };
-                if nv.w() > 2.0 && nv.w() < self.home.w() * 50.0 {
+                if nv.w() > MIN_VIEW_PX && nv.w() < self.home.w() * 50.0 {
                     self.view = nv;
                     self.history.truncate(self.pos + 1);
                     ui.ctx().request_repaint();
@@ -525,39 +548,113 @@ fn spans_galley(ui: &Ui, spans: &[(String, bool)], size: f32, color: Color32) ->
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
+/// 描ける座標か(数でないもの・はるか遠くは描かない)
+fn drawable(p: Pos2) -> bool {
+    p.x.abs() < 1e6 && p.y.abs() < 1e6 // NaN は偽になる
+}
+
+/// 折れ線を、表示の枠を上下左右に枠 1 つぶん広げた範囲に切り取る。
+///
+/// egui の破線は、線の長さぶんの短い線を 1 本ずつ作るので、枠のはるか外まで伸びた線を渡すと、メモリーを使い切るか、
+/// 終わらなくなる。ふつうは全部の点が範囲の中にあり、そのまま返す(破線の位置も変わらない)。
+fn near_pieces(pts: Vec<Pos2>, ax: Rect) -> Vec<Vec<Pos2>> {
+    let r = ax.expand2(ax.size().max(vec2(1.0, 1.0)));
+    if pts.len() < 2 {
+        return Vec::new();
+    }
+    if pts.iter().all(|q| r.contains(*q)) {
+        return vec![pts];
+    }
+    let mut out: Vec<Vec<Pos2>> = Vec::new();
+    let mut cur: Vec<Pos2> = Vec::new();
+    for w in pts.windows(2) {
+        let Some((a, b)) = clip_segment(w[0], w[1], r) else {
+            out.push(std::mem::take(&mut cur));
+            continue;
+        };
+        if cur.last() != Some(&a) {
+            out.push(std::mem::take(&mut cur));
+            cur.push(a);
+        }
+        cur.push(b);
+    }
+    out.push(cur);
+    out.retain(|s| s.len() >= 2);
+    out
+}
+
+/// 線分を四角に切り取る(Liang–Barsky)。範囲に入らなければ None(NaN・無限大の点があるときも)
+fn clip_segment(a: Pos2, b: Pos2, r: Rect) -> Option<(Pos2, Pos2)> {
+    if !(a.is_finite() && b.is_finite()) {
+        return None;
+    }
+    let (ax, ay) = (f64::from(a.x), f64::from(a.y));
+    let (dx, dy) = (f64::from(b.x) - ax, f64::from(b.y) - ay);
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for (d, lo, hi) in [
+        (dx, f64::from(r.min.x) - ax, f64::from(r.max.x) - ax),
+        (dy, f64::from(r.min.y) - ay, f64::from(r.max.y) - ay),
+    ] {
+        if d == 0.0 {
+            if lo > 0.0 || hi < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let (u, v) = (lo / d, hi / d);
+        t0 = t0.max(u.min(v));
+        t1 = t1.min(u.max(v));
+    }
+    if t0 > t1 {
+        return None;
+    }
+    let at = |t: f64| pos2((ax + t * dx) as f32, (ay + t * dy) as f32);
+    Some((if t0 > 0.0 { at(t0) } else { a }, if t1 < 1.0 { at(t1) } else { b }))
+}
+
 /// 描く物 1 つ
 fn paint_prim(p: &egui::Painter, prim: &Prim, m: &Map) {
     match prim {
         Prim::Polyline { pts, color, width, dash } => {
-            let s: Vec<Pos2> = pts.iter().map(|q| m.to_screen(*q)).collect();
-            if s.len() < 2 {
-                return;
-            }
             let st = Stroke::new(width * PT, *color);
-            match dash {
-                Some([on, off]) if *on > 0.0 && *off > 0.0 => {
-                    p.extend(Shape::dashed_line(&s, st, on * PT, off * PT));
-                }
-                _ => {
-                    p.add(Shape::line(s, st));
+            for s in near_pieces(pts.iter().map(|q| m.to_screen(*q)).collect(), m.ax) {
+                match dash {
+                    Some([on, off]) if *on > 0.0 && *off > 0.0 => {
+                        p.extend(Shape::dashed_line(&s, st, on * PT, off * PT));
+                    }
+                    _ => {
+                        p.add(Shape::line(s, st));
+                    }
                 }
             }
         }
         Prim::Circle { c, diameter, color, width } => {
-            p.circle_stroke(m.to_screen(*c), diameter * PT / 2.0, Stroke::new(width * PT, *color));
+            let q = m.to_screen(*c);
+            if drawable(q) {
+                p.circle_stroke(q, diameter * PT / 2.0, Stroke::new(width * PT, *color));
+            }
         }
         Prim::Cross { c, size, color, width } => {
             let q = m.to_screen(*c);
+            if !drawable(q) {
+                return;
+            }
             let h = size * PT / 2.0;
             let st = Stroke::new(width * PT, *color);
             p.line_segment([q + vec2(-h, -h), q + vec2(h, h)], st);
             p.line_segment([q + vec2(-h, h), q + vec2(h, -h)], st);
         }
         Prim::Arrow { from, to, color, tail, head_w, head_l, edge } => {
-            paint_arrow(p, m.to_screen(*from), m.to_screen(*to), *color, tail * PT, head_w * PT, head_l * PT, edge * PT);
+            let (a, b) = (m.to_screen(*from), m.to_screen(*to));
+            if drawable(a) && drawable(b) {
+                paint_arrow(p, a, b, *color, tail * PT, head_w * PT, head_l * PT, edge * PT);
+            }
         }
         Prim::Text { at, offset, text, size, color, bold, halign, valign } => {
             let q = m.to_screen(*at) + vec2(offset[0] * PT, -offset[1] * PT);
+            if !drawable(q) {
+                return;
+            }
             let font = if *bold { fonts::bold(size * PT) } else { FontId::proportional(size * PT) };
             let h = match halign {
                 HAlign::Left => Align::LEFT,
@@ -612,7 +709,7 @@ fn paint_arrow(p: &egui::Painter, from: Pos2, to: Pos2, color: Color32, tail: f3
 /// 上限を超える段階のタイルは、今までどおり行を集めてコピーする(ワーカーで前もってタイルに分ける案は採らない:
 /// 分ける瞬間に段階 0 が二重になり、GPU の上限をワーカーが知らないため)。
 fn upload_level(ctx: &egui::Context, img: &Arc<egui::ColorImage>, name: &str) -> LevelTex {
-    let max_side = ctx.input(|i| i.max_texture_side).clamp(512, 16384);
+    let max_side = ctx.input(|i| i.max_texture_side).clamp(512, 8192);
     let tile = max_side.min(4096);
     let [w, h] = img.size;
     let opts = TextureOptions {
@@ -659,6 +756,61 @@ mod tests {
         assert_eq!(to_screen([-0.5, -0.5], v, ax, false), pos2(0.0, 100.0));
         // 反転するとき、y=-0.5 は画面の上
         assert_eq!(to_screen([-0.5, -0.5], v, ax, true), pos2(0.0, 0.0));
+    }
+
+    #[test]
+    fn 拡大をくり返しても範囲がつぶれない() {
+        let mut s = Scene::empty();
+        s.width = 6000.0;
+        s.height = 4000.0;
+        let mut f = FigureView::new(Arc::new(s), "t");
+        for k in 0..200 {
+            let v = f.view;
+            // 画面の 1/40 の四角で拡大する
+            let (cx, cy) = (v.x0 + v.w() * 0.3, v.y0 + v.h() * 0.7);
+            f.push(View { x0: cx, x1: cx + v.w() / 40.0, y0: cy, y1: cy + v.h() / 40.0 });
+            assert!(f.view.w() >= 1.999 && f.view.h() >= 1.999, "{k}: {:?}", f.view);
+        }
+        let ok = f.view;
+        for bad in [
+            View { x0: f64::NAN, x1: 1.0, y0: 0.0, y1: 1.0 },
+            View { x0: 0.0, x1: f64::INFINITY, y0: 0.0, y1: 1.0 },
+            View { x0: 5.0, x1: 1.0, y0: 0.0, y1: 1.0 },
+        ] {
+            f.push(bad);
+            assert_eq!(f.view, ok);
+        }
+        f.push(View { x0: 7.0, x1: 7.0, y0: 3.0, y1: 3.0 });
+        assert!(f.view.w() > 1.9 && f.view.h() > 1.9, "{:?}", f.view);
+    }
+
+    #[test]
+    fn 枠のはるか外の線は切り取る() {
+        let ax = Rect::from_min_size(pos2(100.0, 100.0), vec2(600.0, 400.0));
+        // 中にある線はそのまま
+        let inside = vec![pos2(100.0, 100.0), pos2(300.0, 200.0), pos2(700.0, 500.0)];
+        assert_eq!(near_pieces(inside.clone(), ax), vec![inside]);
+        // 1e30 の先まで伸びる線・無限大・NaN を含む線でも、範囲の中だけになる
+        let r = ax.expand2(ax.size()).expand(1.0);
+        let inf = f32::INFINITY;
+        for pts in [
+            vec![pos2(-1e30, 200.0), pos2(1e30, 210.0)],
+            vec![pos2(200.0, 200.0), pos2(inf, f32::NAN), pos2(300.0, 300.0), pos2(310.0, 1e20)],
+            vec![pos2(-inf, 0.0), pos2(inf, 0.0)],
+            vec![pos2(f32::NAN, f32::NAN); 5],
+            vec![pos2(-5e8, -5e8), pos2(5e8, 5e8), pos2(-5e8, 5e8)],
+            vec![],
+            vec![pos2(1.0, 1.0)],
+        ] {
+            for s in near_pieces(pts, ax) {
+                assert!(s.len() >= 2 && s.iter().all(|q| r.contains(*q)), "{s:?}");
+                let n = Shape::dashed_line(&s, Stroke::new(1.0f32, Color32::WHITE), 3.0, 3.0).len();
+                assert!(n < 2000, "破線 {n} 本");
+            }
+        }
+        // 途中で外へ出て戻る線は 2 本に分かれる
+        let two = near_pieces(vec![pos2(200.0, 200.0), pos2(200.0, 1e7), pos2(400.0, 1e7), pos2(400.0, 200.0)], ax);
+        assert_eq!(two.len(), 2, "{two:?}");
     }
 
     #[test]

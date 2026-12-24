@@ -196,6 +196,21 @@ fn apply_swaps_running_exe_and_relaunches() {
     assert!(matches!(r, Err(NetError::Failed(ref m)) if m == "入れ替えるものがありません。"));
 }
 
+/// 新しいものが起動できなければ(壊れている・止められた)、前のものに戻して、そのまま使えるようにする。
+#[test]
+fn apply_restores_the_old_exe_when_the_new_one_does_not_start() {
+    let dir = temp_dir("upd-apply-bad");
+    let exe = dir.join("zahyou.exe");
+    let new = dir.join("zahyou.exe.new");
+    std::fs::write(&exe, b"v1").unwrap();
+    std::fs::write(&new, b"this is not an exe").unwrap();
+    let log = Mutex::new(Vec::<String>::new());
+    let r = apply_update(&exe, &new, Some(&[]), &|m| log.lock().unwrap().push(m.into()));
+    assert!(matches!(r, Err(NetError::Failed(ref m)) if m.contains("今のバージョンに戻しました")), "{r:?}");
+    assert_eq!(std::fs::read(&exe).unwrap(), b"v1");
+    assert!(!dir.join("zahyou.exe.old").exists());
+}
+
 #[test]
 fn apply_without_relaunch_and_leftover_old() {
     let dir = temp_dir("upd-apply2");

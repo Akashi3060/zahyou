@@ -179,6 +179,11 @@ pub fn override_path(p: PathBuf) {
     let _ = OVERRIDE.set(p);
 }
 
+/// 設定の置き場所を差し替えてあるか(テスト・自己診断・画面の撮影)
+pub fn is_overridden() -> bool {
+    OVERRIDE.get().is_some() || std::env::var_os("ZAHYOU_SETTINGS").is_some()
+}
+
 /// 既定の置き場所(%LOCALAPPDATA%\zahyou\gui.json。LOCALAPPDATA が無ければ ~)。
 /// 環境変数 ZAHYOU_SETTINGS で別のファイルにできる(自己診断と画面の撮影は利用者の設定に触れないため)。
 pub fn settings_path() -> PathBuf {
@@ -203,8 +208,15 @@ pub fn settings_dir() -> PathBuf {
 impl Settings {
     /// 読む。読めなければ既定値(v6 と同じく黙って)。
     pub fn load() -> Settings {
-        let path = settings_path();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        Settings::load_from(&settings_path())
+    }
+
+    fn load_from(path: &std::path::Path) -> Settings {
+        let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        if !text.trim().is_empty() && !is_object(&text) {
+            // 壊れた設定は既定値で始めて、次の保存で上書きしてしまう。API キーなどを取り出せるように、別の名前で残す
+            let _ = std::fs::rename(path, path.with_file_name("gui.broken.json"));
+        }
         Settings::from_json(&text)
     }
 
@@ -217,7 +229,8 @@ impl Settings {
         };
         let get_str = |k: &str| -> Option<String> {
             match d.get(k) {
-                Some(Value::String(v)) if !v.is_empty() => Some(v.clone()),
+                // 極端に長い値は読まない(1 行の欄に何 MB も入ると、描画の領域が GPU の上限を超える)
+                Some(Value::String(v)) if !v.is_empty() && v.len() <= 4 * MAX_PATH_CHARS => Some(v.clone()),
                 _ => None,
             }
         };
@@ -314,17 +327,76 @@ impl Settings {
 
     /// 書く。書けなければ黙って諦める(v6 と同じ)。
     pub fn save(&self) {
-        let path = settings_path();
+        self.save_to(&settings_path());
+    }
+
+    fn save_to(&self, path: &std::path::Path) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(&path, self.to_json());
+        // 一時ファイルに書いてから付け替える(書いている途中で電源が切れても、前の設定が残る)
+        let _ = zahyou_net::cache::write_atomic(path, self.to_json().as_bytes());
+    }
+}
+
+/// パスの欄に入れられる文字数(Windows の長いパスの上限)
+pub const MAX_PATH_CHARS: usize = 32_767;
+
+fn is_object(text: &str) -> bool {
+    matches!(serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')), Ok(Value::Object(_)))
+}
+
+/// 画面の今の値(描画の途中で止まったときに保存する)
+static LATEST: std::sync::Mutex<Option<Settings>> = std::sync::Mutex::new(None);
+
+/// 画面の今の値を覚える(値が変わったフレームで呼ぶ)
+pub fn remember(s: &Settings) {
+    *LATEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(s.clone());
+}
+
+/// 覚えた値を保存する(画面が止まって、アプリから保存できないとき)
+pub fn save_remembered() {
+    if let Some(s) = LATEST.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        s.save();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 壊れた設定は別の名前で残す() {
+        let d = std::env::temp_dir().join(format!("zahyou-test-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("gui.json");
+        // 無い・空のときは、残すものが無い
+        assert_eq!(Settings::load_from(&p), Settings::default());
+        std::fs::write(&p, "").unwrap();
+        assert_eq!(Settings::load_from(&p), Settings::default());
+        assert!(!d.join("gui.broken.json").exists());
+        // 書きかけ・文字にならないバイト
+        for bad in [&b"{\"image\": \"C:/a.fits\", \"ra"[..], &b"\xff\xfe\x00\x01"[..], &b"[1, 2]"[..]] {
+            std::fs::write(&p, bad).unwrap();
+            assert_eq!(Settings::load_from(&p), Settings::default());
+            assert_eq!(std::fs::read(d.join("gui.broken.json")).unwrap(), bad);
+            assert!(!p.exists());
+        }
+        // 書いて読むと同じ。途中のファイルは残らない
+        let s = Settings { name: "Vega".into(), image: r"D:\写真\a.fits".into(), ..Default::default() };
+        s.save_to(&p);
+        assert_eq!(Settings::load_from(&p), s);
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        // 極端に長い値は読まない
+        let long = "x".repeat(3_000_000);
+        std::fs::write(&p, format!(r#"{{"name": "{long}", "ra": "12 34"}}"#)).unwrap();
+        let s = Settings::load_from(&p);
+        assert!(s.name.len() < 1000);
+        assert_eq!(s.ra, "12 34");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn 旧い文言を読み替える() {

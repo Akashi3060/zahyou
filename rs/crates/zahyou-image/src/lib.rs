@@ -36,6 +36,7 @@ mod raster;
 mod stats;
 mod tile;
 
+pub use array::check_memory;
 pub use deep::{detect_deep, detect_deep_raw, detect_sources_deep};
 pub use detect::{detect_raw, detect_sources};
 pub use load::{LoadError, load_image_any, looks_inverted};

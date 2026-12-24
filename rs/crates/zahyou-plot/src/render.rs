@@ -498,7 +498,14 @@ pub fn render_png_with(fig: &Figure, opts: &RenderOptions, fonts: Option<&Fonts>
 /// 図を PNG のファイルに書く。
 pub fn save_png(fig: &Figure, opts: &RenderOptions, path: &std::path::Path) -> Result<(), PlotError> {
     let png = render_png(fig, opts)?;
-    std::fs::write(path, png).map_err(|e| PlotError::Render(format!("{}: {e}", path.display())))
+    // 一時ファイルに書いてから付け替える(書いている途中でアプリを閉じても、途中までの PNG を残さない)
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    std::fs::write(&tmp, png).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        PlotError::Render(format!("{}: {e}", path.display()))
+    })
 }
 
 /// 図の大きさ(px)を決める。

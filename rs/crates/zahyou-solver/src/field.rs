@@ -12,6 +12,8 @@ pub(crate) const AREA_GRID: usize = 10;
 
 /// 検証の並びをロックなしで引く表の大きさ(箱の数 nw・nh がこれ未満のもの)。
 const SMALL_BOXES: usize = 32;
+/// 覚えておく並びの数の上限(箱が多いときのぶん)
+const VORDER_MAX: usize = 4096;
 
 /// 検証の一様化の並び(箱 nw × nh)と、その逆引き。
 pub(crate) struct VOrder {
@@ -114,6 +116,8 @@ impl Field {
         }
         let v = Arc::new(self.make_vorder(nw, nh));
         VOrderRef::Shared(match self.vorder.write() {
+            // 箱の数の組は、ふつうは多くても数十。ヘッダーの壊れたインデックスで増え続けないよう、数に上限を置く
+            Ok(m) if m.len() >= VORDER_MAX => v,
             Ok(mut m) => Arc::clone(m.entry(key).or_insert(v)),
             Err(_) => v,
         })

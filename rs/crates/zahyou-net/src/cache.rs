@@ -92,10 +92,24 @@ pub fn cache_to_string(cache: &Map<String, Value>) -> String {
 /// 書く(一時ファイルに書いてから付け替える)。
 pub fn save_cache_at(path: &Path, cache: &Map<String, Value>) -> Result<(), String> {
     let text = cache_to_string(cache);
+    write_atomic(path, text.as_bytes())
+}
+
+/// 一時ファイルに書いてから付け替える(途中で電源が切れたりディスクが一杯になっても、前の中身が残る)。
+/// 一時ファイルの名前にはプロセスの番号を入れる(更新の入れ替えのときなど、2 つの zahyou が同時に書いても混ざらない)。
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(".tmp");
+    tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let write = || {
+        let mut f = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut f, data)?;
+        f.sync_all()
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("{}: {e}", tmp.display())
+    })?;
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("{}: {e}", path.display())

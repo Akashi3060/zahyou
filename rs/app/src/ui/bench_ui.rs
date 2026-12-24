@@ -468,11 +468,11 @@ impl eframe::App for BenchApp {
 /// 記録を標準出力と --out のファイルへ書く
 fn write_report(out: Option<&Path>, v: &Value) {
     let text = serde_json::to_string_pretty(v).unwrap_or_else(|_| "{}".into());
-    println!("{text}");
+    crate::say_out(&text);
     if let Some(p) = out
         && let Err(e) = std::fs::write(p, format!("{text}\n"))
     {
-        eprintln!("{}", zahyou_i18n::trf!("{} に書けません: {e}", "Cannot write to {}: {e}", p.display()));
+        crate::say_err(&zahyou_i18n::trf!("{} に書けません: {e}", "Cannot write to {}: {e}", p.display()));
     }
 }
 
