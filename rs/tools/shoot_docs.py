@@ -51,6 +51,10 @@ WIN_W, WIN_H = 1180, 780  # --shot の既定のウィンドウの大きさ(論�
 TARGET = "UCAC4 660-021020"
 TARGET_SEED = {"ra": 61.91199157844, "dec": 41.98626242835, "name": TARGET}
 DEFAULT_IMAGE = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Downloads" / "Capture_00001 00_10_33.fits"
+# 画像欄にはパスがそのまま写る。どの PC で撮っても同じになるように、公開のフォルダーのコピーがあればそれを開く
+PUBLIC_IMAGE = Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Documents" / "zahyou-shot" / DEFAULT_IMAGE.name
+if PUBLIC_IMAGE.is_file():
+    DEFAULT_IMAGE = PUBLIC_IMAGE
 if not DEFAULT_IMAGE.is_file():   # Downloads を整理したあとは、同じ並びのコピー(dev/test_solver_real.py の images_path と同じ)
     _copy = DEFAULT_IMAGE.parents[1] / "Documents" / "claude" / "zahyou" / "testdata" / "images" / "Downloads" / DEFAULT_IMAGE.name
     if _copy.is_file():
@@ -209,6 +213,8 @@ def main() -> int:
     if not a.image.exists():
         print(f"画像がありません: {a.image}", file=sys.stderr)
         return 1
+    if Path.home().name.lower() in str(a.image).lower():
+        print(f"⚠ 画像のパスに利用者の名前が入っています(画像欄に写ります): {a.image}", file=sys.stderr)
     a.out.mkdir(parents=True, exist_ok=True)
     raw_dir = a.raw or Path(tempfile.mkdtemp(prefix="zahyou-shot-raw-"))
     raw_dir.mkdir(parents=True, exist_ok=True)

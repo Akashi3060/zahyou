@@ -1826,7 +1826,7 @@ mod tests {
         let ver = env!("CARGO_PKG_VERSION");
         let mut bad = Vec::new();
         let mut seen = 0;
-        for rel in ["README.md", "dev/make_manual.py", "dev/nb_main.py", "zahyou_engine.py"] {
+        for rel in ["README.md", "README.en.md", "dev/make_manual.py", "dev/nb_main.py", "zahyou_engine.py"] {
             let text = std::fs::read_to_string(repo.join(rel)).unwrap_or_else(|e| panic!("{rel} を読めない: {e}"));
             for (line_no, line) in text.lines().enumerate() {
                 for tok in beta_versions(line) {
