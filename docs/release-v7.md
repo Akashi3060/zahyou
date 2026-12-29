@@ -1418,3 +1418,13 @@ cec308e897376e89c3c7a30d9fbaec25877a9a4cdd9555cd4bc60eaae5e3ff0b  zahyou_native-
 54512e5e360f63cc46e18d2dbfcf62ea4162ac3e0a678e701de30d6b55a86e6c  zahyou_native-13.0.0-cp39-abi3-manylinux_2_28_x86_64.whl
 28907731cd74bf64d81a88542ea86e9474fa92bebb2295c0483de6946386d5b9  zahyou_native-13.0.0-cp39-abi3-win_amd64.whl
 ```
+
+2026-12-29 にマニュアル 2 つを差し替えた(画面写真だけ。PR #79 で撮り直したもの。文章は全ページ同じ)。上の一覧のうち、次の 2 行が変わった。exe などほかのファイルとタグ `v13` はそのまま。
+
+```
+9d41c5c4723c4a0d31661d63f8f7cb4aef2912219de93a8996efec9115272123  zahyou-manual-v4.pdf
+82d9d33d761ebc153d62d40012b5d68dd0d7723aa6174651c77d631380be9e57  zahyou-manual-v4-en.pdf
+```
+
+- Release: `gh release upload v13 --clobber` で PDF 2 つと `SHA256SUMS.txt` を入れ替え、本文の SHA256 の 2 行を直して、差し替えたことを 1 行足した
+- 配布ページ: 同じファイルの中身だけを入れ替えた(inode・所有者・mode は前のまま)。公開 URL から落として SHA256 が一致
