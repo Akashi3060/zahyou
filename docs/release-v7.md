@@ -115,7 +115,7 @@ Release を作って試したり、nova へ送ったりはしていない。ソ�
 | 4 | `dev/nb_main.py` の `NB_VERSION`(ノートブック版のログの見出し) | バージョン名(`"v8"`)→ `python dev/build_nb.py`(直下の `zahyou_engine.py` を作り直す) | テスト `version_in_docs_matches_cargo` と 6 節の notebook の検査 |
 | 5 | `rs/THIRD-PARTY-NOTICES.md`(MIT の範囲の一覧にノートブックの名前が入る。exe に埋め込まれる) | 3 節の `python rs/tools/gen_notices.py`(名前は Cargo のバージョンから入る)。作り直したら exe もそのあとでビルドする | 3 節の `gen_notices.py --check` と 6 節の notices の検査 |
 | 6 | `dev/make_manual.py` のバージョンの文字(冒頭の説明・表紙の表の「バージョン」の行・9.1 の「ウィンドウのタイトル」)と、ノートブックの名前(4.3・4.5・9.1・付録 B) | 手で | テストでは分からない(β のバージョンの文字だけはテストが拾う)。下の grep で探す |
-| 7 | `README.md` のバージョンの文字(「起動と大きさ」の表の見出し・入れ替えの節の「ウィンドウのタイトル」・冒頭の HTML コメント)とノートブックの名前 | 手で。exe の大きさと起動の時間は 4 節でビルドした exe の実測に。**比較の表(ほかのソルバーとの比較)の行は、そのバージョンで測り直したときだけバージョンを上げる**(測り直さないなら、測ったバージョンのまま残す) | 同上 |
+| 7 | `README.md` と英語版の `README.en.md` のバージョンの文字(「起動と大きさ」の表の見出し・入れ替えの節の「ウィンドウのタイトル」・冒頭の HTML コメント)とノートブックの名前 | 手で。exe の大きさと起動の時間は 4 節でビルドした exe の実測に。**比較の表(ほかのソルバーとの比較)の行は、そのバージョンで測り直したときだけバージョンを上げる**(測り直さないなら、測ったバージョンのまま残す) | 同上 |
 | 8 | `docs/img/app-help.png`(［使い方］の「いまのバージョン」が写る) | 4 節でビルドした exe で `python rs/tools/shoot_docs.py --exe … --only app-help`(5 節) | テストでは分からない。撮ったものを目で見る |
 | 9 | マニュアル PDF(`…マニュアルv4.pdf`。6 の文字と 8 の写真を貼っている) | 6 と 8 のあとで `python dev/make_manual.py`(5 節) | 6 節の manual の検査(作り直したものとバイト単位で比べる) |
 | 10 | `dev/README.md` のノートブックの名前 | 手で | テストでは分からない。下の grep で探す |
@@ -123,14 +123,14 @@ Release を作って試したり、nova へ送ったりはしていない。ソ�
 | 12 | ノートブック版の拡張モジュール: `rs/py/Cargo.toml` の `[package] version`(exe と同じ形。workspace の外なので受け継げない)・`rs/py/Cargo.lock`・`rs/py/THIRD-PARTY-NOTICES.md`(ノートブックの名前が入る) | version は手で → `cd rs/py && cargo check`(Cargo.lock を書き換える。`CARGO_TARGET_DIR` は一時のフォルダーへ)→ `python rs/tools/gen_notices.py --wheel`。セル A の pip の行の Release の名前(`expanded_assets/v8`)は 4 の `build_nb.py` がバージョンから入れる | テスト `version_in_docs_matches_cargo`、`test_tools.py` の `test_wheel_notices_up_to_date`、6 節の wheels の検査 |
 
 - テスト `version_in_docs_matches_cargo`(`rs/app/src/pipeline.rs`)が見るのは次の 3 つ。
-  - README・`dev/make_manual.py`・`dev/nb_main.py`・`zahyou_engine.py` の「数.数.数-beta.数」は `Cargo.toml` のバージョンと、バージョン名の形「v数-beta.数」はバージョン名と比較し、違うものがあれば落ちる。
+  - README(英語版の `README.en.md` も)・`dev/make_manual.py`・`dev/nb_main.py`・`zahyou_engine.py` の「数.数.数-beta.数」は `Cargo.toml` のバージョンと、バージョン名の形「v数-beta.数」はバージョン名と比較し、違うものがあれば落ちる。
   - `NB_VERSION` がバージョン名と同じか。
   - 直下の `zahyou_v<数>.ipynb` が、今のバージョンの `zahyou_v<大きな版>.ipynb` の 1 つだけか(改名を忘れて `build_nb.py` を走らせると、`build_nb.py` が止める)。
 - 正式版どうしのバージョン上げ(7 → 8)で、README とマニュアルに前のバージョンの文字が残っていても、このテストでは分からない。次の grep で探す(GNU grep。表のセルに書くと `|` の扱いで壊れるので、ここに書く)。
   前のバージョンの文字が「配っている前のバージョンの exe の題」のような事実として正しい所もあるので、テストでは一律に落とさない。
 
 ```bash
-LC_ALL=C.UTF-8 grep -nE 'v7([^0-9]|$)|zahyou_v7' README.md dev/make_manual.py dev/README.md   # 前の大きな版が 7 のとき
+LC_ALL=C.UTF-8 grep -nE 'v7([^0-9]|$)|zahyou_v7' README.md README.en.md dev/make_manual.py dev/make_manual_en.py dev/README.md   # 前の大きな版が 7 のとき
 ```
 
 - テストにバージョンの文字は書かない(2026-10-17 から)。`version_text` のテストは、バージョン名が次のとおりであることを、バージョンによらず見る。
